@@ -183,6 +183,25 @@ class AccountLifecycleTests(APITestCase):
         done = APIClient().post("/api/v1/auth/password-reset/confirm/", {"uid": found.group(1), "token": found.group(2), "password": "Another-Unique-Password-864!"}, format="json")
         self.assertEqual(done.status_code, 200)
 
+    def test_staff_accounts_need_a_superuser_and_nobody_approves_their_own_reset(self):
+        staff_user = User.objects.create_user(email="staffer@example.test", username="staffer", handle="staffer", password="Admin-Unique-Password-123!", is_staff=True)
+        reviewer = User.objects.create_user(email="plainstaff@example.test", username="plainstaff", handle="plainstaff", password="Admin-Unique-Password-123!", is_staff=True)
+        superuser = User.objects.create_user(email="super@example.test", username="super", handle="super", password="Admin-Unique-Password-123!", is_staff=True, is_superuser=True)
+        request_for_staff = PasswordResetRequest.objects.create(user=staff_user)
+        own = PasswordResetRequest.objects.create(user=reviewer)
+        staff = APIClient()
+        staff.force_authenticate(reviewer)
+        url = lambda item: f"/api/v1/control-center/verifications/{item.pk}/"
+        self.assertEqual(staff.post(url(request_for_staff), {"decision": "approve"}, format="json").status_code, 403)
+        self.assertEqual(staff.post(url(own), {"decision": "approve"}, format="json").status_code, 403)
+        request_for_staff.refresh_from_db()
+        self.assertEqual(request_for_staff.status, PasswordResetRequest.Status.PENDING)
+        self.assertEqual(staff.post(url(request_for_staff), {"decision": "reject"}, format="json").status_code, 200)
+        another = PasswordResetRequest.objects.create(user=staff_user)
+        boss = APIClient()
+        boss.force_authenticate(superuser)
+        self.assertEqual(boss.post(url(another), {"decision": "approve"}, format="json").status_code, 200)
+
     def test_declined_reset_sends_no_email(self):
         self.client.post("/api/v1/auth/password-reset/", {"email": self.user.email}, format="json")
         reset_request = PasswordResetRequest.objects.get(user=self.user)

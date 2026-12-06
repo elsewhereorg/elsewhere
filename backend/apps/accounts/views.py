@@ -372,6 +372,12 @@ class ControlCenterVerificationReviewView(APIView):
         decision = serializer.validated_data["decision"]
         with transaction.atomic():
             item = get_object_or_404(PasswordResetRequest.objects.select_for_update(), pk=pk, status=PasswordResetRequest.Status.PENDING)
+            if decision == "approve":
+                # Approval hands out control of the account, so nobody approves their own request, and
+                # only a superuser may approve a reset for a staff or superuser account.
+                target = item.user
+                if target.pk == request.user.pk or ((target.is_staff or target.is_superuser) and not request.user.is_superuser):
+                    return Response({"detail": "You cannot approve a password reset for this account."}, status=status.HTTP_403_FORBIDDEN)
             item.status = PasswordResetRequest.Status.APPROVED if decision == "approve" else PasswordResetRequest.Status.REJECTED
             item.reviewed_by = request.user
             item.reviewed_at = timezone.now()
@@ -382,6 +388,7 @@ class ControlCenterVerificationReviewView(APIView):
         result = {"id": item.pk, "status": item.status}
         if item.status == PasswordResetRequest.Status.APPROVED:
             link = _password_reset_link(item.user)
+            logger.info("Password reset %s for user %s approved by user %s", item.pk, item.user_id, request.user.pk)
             emailed = settings.PASSWORD_RESET_EMAIL_ENABLED and _send_password_reset_email(item.user, link)
             result["email_sent"] = bool(emailed)
             if not emailed:
