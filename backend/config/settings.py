@@ -153,6 +153,8 @@ EXTERNAL_API_ENABLED = os.getenv("EXTERNAL_API_ENABLED", "true").lower() == "tru
 API_DOCS_PUBLIC = os.getenv("API_DOCS_PUBLIC", "false").lower() == "true"
 THIRD_PARTY_REGISTRATION_ENABLED = os.getenv("THIRD_PARTY_REGISTRATION_ENABLED", "false").lower() == "true"
 REQUIRE_EMAIL_VERIFICATION = os.getenv("REQUIRE_EMAIL_VERIFICATION", "false").lower() == "true"
+# Email is optional. When false (the default) the approving administrator receives the one-time reset link and hands it to the account owner.
+PASSWORD_RESET_EMAIL_ENABLED = os.getenv("PASSWORD_RESET_EMAIL_ENABLED", "false").lower() == "true"
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = AUTH_REFRESH_COOKIE_SECURE
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SESSION_COOKIE_HTTPONLY = True

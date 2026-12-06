@@ -33,7 +33,8 @@ class OAuthClientAuthentication(BaseAuthentication):
             claims = signing.loads(parts[1][3:].decode(), salt="elsewhere.oauth-client", max_age=3600)
         except signing.BadSignature as exc:
             raise AuthenticationFailed("Invalid or expired OAuth client token.") from exc
-        application = OAuthApplication.objects.filter(client_id=claims.get("client_id"), is_active=True).first()
+        # A deactivated owner must not keep working API credentials, so check the account as well as the app.
+        application = OAuthApplication.objects.filter(client_id=claims.get("client_id"), is_active=True, owner__is_active=True).first()
         if not application:
             raise AuthenticationFailed("OAuth application is inactive.")
         if "read" not in claims.get("scope", []):

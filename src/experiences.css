@@ -914,3 +914,7 @@
 /* Worlds: a card reached from Explore/Home (?world=slug) is highlighted; the sign-in prompt is a link styled as a button. */
 .world-card-focused { border-color: var(--color-accent-strong); box-shadow: 0 0 0 2px var(--color-accent-strong); }
 a.join-button { text-decoration: none; }
+
+.admin-reset-link { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; margin: 12px 0; padding: 12px; border: 1px solid var(--color-border); border-radius: 12px; }
+.admin-reset-link strong { grid-column: 1 / -1; font-size: 13px; }
+.admin-reset-link input { min-width: 0; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 12px; }

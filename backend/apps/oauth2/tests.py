@@ -73,6 +73,15 @@ class OAuthClientTests(TestCase):
         response = self.client.get("/api/v1/conversations/")
         self.assertEqual(response.status_code, 401)
 
+    def test_client_token_stops_working_when_the_owner_account_is_deactivated(self):
+        from django.core import signing
+        token = "oc_" + signing.dumps({"client_id": self.application.client_id, "scope": ["read"]}, salt="elsewhere.oauth-client")
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+        self.assertEqual(self.client.get("/api/v1/external/worlds/").status_code, 200)
+        self.owner.is_active = False
+        self.owner.save(update_fields=["is_active"])
+        self.assertEqual(self.client.get("/api/v1/external/worlds/").status_code, 401)
+
     def test_client_rate_limit_is_applied_per_application(self):
         from django.core import signing
         self.application.rate_limit_per_hour = 1

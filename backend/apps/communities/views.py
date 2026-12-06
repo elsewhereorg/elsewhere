@@ -193,6 +193,11 @@ class QuestionViewSet(viewsets.ModelViewSet):
         if serializer.instance.author_id != self.request.user.id and not self.request.user.is_staff:
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied("You can only edit your own question.")
+        # Same rule as discussions. Creating a question checks private-World membership; moving one on update
+        # would skip that check, so a question stays in the World it was asked in.
+        if serializer.validated_data.get("world", serializer.instance.world) != serializer.instance.world:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({"world": "A question cannot be moved to another World."})
         serializer.save()
 
     def perform_destroy(self, instance):

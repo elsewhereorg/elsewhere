@@ -1,8 +1,12 @@
+import re
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
+from django.utils import timezone
 from apps.core.models import InstanceSettings, Notification
 from .models import PasswordResetRequest
 from django.utils.encoding import force_bytes
@@ -19,6 +23,7 @@ User = get_user_model()
     DEFAULT_FROM_EMAIL="Elsewhere <no-reply@example.test>",
     FRONTEND_URL="https://elsewhere.example.test",
     AUTH_REFRESH_COOKIE_SECURE=True,
+    PASSWORD_RESET_EMAIL_ENABLED=True,
 )
 class AccountLifecycleTests(APITestCase):
     def setUp(self):
@@ -125,8 +130,12 @@ class AccountLifecycleTests(APITestCase):
         notification = Notification.objects.get(recipient=self.user, target_type="password_reset_approved")
         self.assertIn("approved", notification.message)
         status_response = self.client.post("/api/v1/auth/password-reset/status/", {"request_token": request_token}, format="json")
-        self.assertEqual(status_response.data["status"], "approved")
-        uid, token = status_response.data["uid"], status_response.data["token"]
+        # The requester is anonymous, so the poll learns only that it was approved; the link is emailed to the account.
+        self.assertEqual(status_response.data, {"status": "approved"})
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [self.user.email])
+        link = re.search(r"reset-password\?uid=([^&\s]+)&token=(\S+)", mail.outbox[0].body)
+        uid, token = link.group(1), link.group(2)
         response = self.client.post("/api/v1/auth/password-reset/confirm/", {
             "uid": uid, "token": token, "password": "Another-Unique-Password-864!",
         }, format="json")
@@ -138,6 +147,74 @@ class AccountLifecycleTests(APITestCase):
         self.assertEqual(self.client.post("/api/v1/auth/password-reset/status/", {"request_token": request_token}, format="json").data, {"status": "completed"})
         with self.assertRaises(TokenError):
             RefreshToken(old_refresh)
+
+    def test_reset_credentials_reach_the_account_email_and_never_the_requester(self):
+        # Someone who only knows the victim's address files the request and holds its request_token.
+        attacker = APIClient()
+        filed = attacker.post("/api/v1/auth/password-reset/", {"email": self.user.email}, format="json")
+        reset_request = PasswordResetRequest.objects.get(user=self.user)
+        admin = User.objects.create_user(email="gatekeeper@example.test", username="gatekeeper", handle="gatekeeper", password="Admin-Unique-Password-123!", is_staff=True)
+        staff = APIClient()
+        staff.force_authenticate(admin)
+        approved = staff.post(f"/api/v1/control-center/verifications/{reset_request.pk}/", {"decision": "approve"}, format="json")
+        self.assertEqual(approved.status_code, 200)
+        self.assertTrue(approved.data["email_sent"])
+        polled = attacker.post("/api/v1/auth/password-reset/status/", {"request_token": filed.data["request_token"]}, format="json")
+        self.assertEqual(polled.data, {"status": "approved"})
+        self.assertNotIn("token", str(polled.data))
+        self.assertEqual([message.to for message in mail.outbox], [[self.user.email]])
+        self.assertIn("https://elsewhere.example.test/reset-password?uid=", mail.outbox[0].body)
+
+    @override_settings(PASSWORD_RESET_EMAIL_ENABLED=False)
+    def test_without_email_only_the_approving_admin_receives_the_link(self):
+        filed = APIClient().post("/api/v1/auth/password-reset/", {"email": self.user.email}, format="json")
+        reset_request = PasswordResetRequest.objects.get(user=self.user)
+        admin = User.objects.create_user(email="noemail@example.test", username="noemail", handle="noemail", password="Admin-Unique-Password-123!", is_staff=True)
+        staff = APIClient()
+        staff.force_authenticate(admin)
+        approved = staff.post(f"/api/v1/control-center/verifications/{reset_request.pk}/", {"decision": "approve"}, format="json")
+        self.assertFalse(approved.data["email_sent"])
+        self.assertEqual(len(mail.outbox), 0)
+        link = approved.data["reset_link"]
+        self.assertTrue(link.startswith("https://elsewhere.example.test/reset-password?uid="))
+        polled = APIClient().post("/api/v1/auth/password-reset/status/", {"request_token": filed.data["request_token"]}, format="json")
+        self.assertEqual(polled.data, {"status": "approved"})
+        found = re.search(r"uid=([^&]+)&token=(\S+)", link)
+        done = APIClient().post("/api/v1/auth/password-reset/confirm/", {"uid": found.group(1), "token": found.group(2), "password": "Another-Unique-Password-864!"}, format="json")
+        self.assertEqual(done.status_code, 200)
+
+    def test_declined_reset_sends_no_email(self):
+        self.client.post("/api/v1/auth/password-reset/", {"email": self.user.email}, format="json")
+        reset_request = PasswordResetRequest.objects.get(user=self.user)
+        admin = User.objects.create_user(email="decliner@example.test", username="decliner", handle="decliner", password="Admin-Unique-Password-123!", is_staff=True)
+        staff = APIClient()
+        staff.force_authenticate(admin)
+        declined = staff.post(f"/api/v1/control-center/verifications/{reset_request.pk}/", {"decision": "reject"}, format="json")
+        self.assertEqual(declined.status_code, 200)
+        self.assertNotIn("email_sent", declined.data)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_reset_confirmation_needs_a_current_administrator_approval(self):
+        payload = {"uid": urlsafe_base64_encode(force_bytes(self.user.pk)), "token": default_token_generator.make_token(self.user), "password": "Another-Unique-Password-864!"}
+        confirm = lambda: APIClient().post("/api/v1/auth/password-reset/confirm/", payload, format="json")
+        self.assertEqual(confirm().status_code, 400)  # a well-formed token alone is not enough
+        approval = PasswordResetRequest.objects.create(user=self.user, status=PasswordResetRequest.Status.APPROVED, reviewed_at=timezone.now() - timedelta(hours=25))
+        self.assertEqual(confirm().status_code, 400)  # approval older than 24 hours
+        approval.reviewed_at = timezone.now()
+        approval.save(update_fields=["reviewed_at"])
+        self.assertEqual(confirm().status_code, 200)
+
+    def test_avatar_and_cover_reject_files_whose_extension_does_not_match_the_image(self):
+        self.client.force_authenticate(self.user)
+        png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+        for field in ("avatar", "cover"):
+            for name in ("evil.html", "evil.svg", "evil"):
+                upload = SimpleUploadedFile(name, png, content_type="image/png")
+                response = self.client.patch("/api/v1/auth/me/", {field: upload}, format="multipart")
+                self.assertEqual(response.status_code, 400, f"{field} stored as {name}")
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.avatar)
+        self.assertFalse(self.user.cover)
 
     def test_reset_approval_and_delivery_are_admin_and_owner_scoped(self):
         request = self.client.post("/api/v1/auth/password-reset/", {"email": self.user.email}, format="json")

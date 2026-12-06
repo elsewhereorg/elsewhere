@@ -126,6 +126,18 @@ class CommunityVisibilityTests(TestCase):
         response = self.client.post("/api/v1/questions/", {"title": "Attempt", "world": self.private_world.pk}, format="json")
         self.assertEqual(response.status_code, 403)
 
+    def test_question_cannot_be_moved_into_a_private_world_by_editing_it(self):
+        open_world = World.objects.create(name="Open Space", slug="open-space", description="Open", owner=self.owner, visibility=World.Visibility.PUBLIC)
+        question = Question.objects.create(world=open_world, author=self.outsider, title="Original")
+        self.client.force_authenticate(self.outsider)
+        moved = self.client.patch(f"/api/v1/questions/{question.pk}/", {"world": self.private_world.pk}, format="json")
+        self.assertEqual(moved.status_code, 400)
+        self.assertIn("moved", str(moved.data["world"]))
+        question.refresh_from_db()
+        self.assertEqual(question.world_id, open_world.pk)
+        retitled = self.client.patch(f"/api/v1/questions/{question.pk}/", {"title": "Retitled"}, format="json")
+        self.assertEqual(retitled.status_code, 200)
+
     def test_discussion_replies_are_persisted_and_returned(self):
         Membership.objects.create(world=self.private_world, user=self.member)
         discussion = Discussion.objects.create(world=self.private_world, author=self.owner, title="Thread", body="Start")

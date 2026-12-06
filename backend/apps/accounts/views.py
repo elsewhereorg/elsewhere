@@ -11,6 +11,7 @@ from django.utils.decorators import method_decorator
 from django.utils import timezone
 from django.db import transaction
 import hashlib
+import logging
 from .tokens import email_verification_token
 import secrets
 from datetime import timedelta
@@ -61,6 +62,35 @@ def _frontend_url(path):
 
 def _send_account_email(user, subject, body):
     send_mail(subject, body, settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False)
+
+
+logger = logging.getLogger(__name__)
+# How long an administrator's approval of a password reset stays usable.
+RESET_APPROVAL_WINDOW = timedelta(hours=24)
+
+
+def _password_reset_link(user):
+    uid = urlsafe_base64_encode(force_bytes(user.pk))
+    return _frontend_url(f"reset-password?uid={uid}&token={default_token_generator.make_token(user)}")
+
+
+def _send_password_reset_email(user, link):
+    """Mail the reset link to the address on the account.
+
+    The person who filed the request is anonymous, so the credential is never handed back to them:
+    it goes to the account's email (when the instance has email) or to the approving administrator.
+    """
+    body = (
+        "An administrator approved a password reset request for your Elsewhere account.\n\n"
+        f"Choose a new password here (the link works for 24 hours, once):\n{link}\n\n"
+        "If you did not ask for this, you can ignore this email; your password has not changed."
+    )
+    try:
+        _send_account_email(user, "Reset your Elsewhere password", body)
+    except Exception:
+        logger.exception("Could not send the password reset email for user %s", user.pk)
+        return False
+    return True
 
 
 class AuthThrottle(AnonRateThrottle):
@@ -279,7 +309,7 @@ class PasswordResetRequestView(APIView):
             reset_request, _ = PasswordResetRequest.objects.get_or_create(user=user, status=PasswordResetRequest.Status.PENDING, defaults={"delivery_token_hash": token_hash})
             # An existing pending request keeps its original delivery token. Rotating it
             # here would let anyone who knows the email take over the approval link.
-        return Response({"detail": "If an account exists, your password reset request has been sent to the administrators. Keep this page open; it will show a secure reset link if approved.", "request_token": request_token})
+        return Response({"detail": "If an account exists, your password reset request has been sent to the administrators. If they approve it, you will receive a one-time reset link from them or by email.", "request_token": request_token})
 
 
 class PasswordResetStatusView(APIView):
@@ -301,11 +331,10 @@ class PasswordResetStatusView(APIView):
             return Response({"status": "rejected"})
         if reset_request.status == PasswordResetRequest.Status.COMPLETED:
             return Response({"status": "completed"})
-        if not reset_request.reviewed_at or reset_request.reviewed_at < timezone.now() - timedelta(hours=24):
+        if not reset_request.reviewed_at or reset_request.reviewed_at < timezone.now() - RESET_APPROVAL_WINDOW:
             return Response({"status": "expired"})
-        uid = urlsafe_base64_encode(force_bytes(reset_request.user_id))
-        token = default_token_generator.make_token(reset_request.user)
-        return Response({"status": "approved", "uid": uid, "token": token})
+        # Approved. The link goes to the account's email address, never back to whoever is polling this endpoint.
+        return Response({"status": "approved"})
 
 
 class PasswordResetDeliveryView(APIView):
@@ -350,7 +379,15 @@ class ControlCenterVerificationReviewView(APIView):
             message = "Your password reset request was approved. Open this notification to choose a new password." if decision == "approve" else "Your password reset request was declined. Contact the instance administrators if you still need help."
             target_type = "password_reset_approved" if decision == "approve" else "password_reset_rejected"
             Notification.objects.create(recipient=item.user, actor=request.user, kind="password_reset", message=message, target_type=target_type, target_id=str(item.pk))
-        return Response({"id": item.pk, "status": item.status})
+        result = {"id": item.pk, "status": item.status}
+        if item.status == PasswordResetRequest.Status.APPROVED:
+            link = _password_reset_link(item.user)
+            emailed = settings.PASSWORD_RESET_EMAIL_ENABLED and _send_password_reset_email(item.user, link)
+            result["email_sent"] = bool(emailed)
+            if not emailed:
+                # No email on this instance (or it failed): the reviewing administrator passes the link on.
+                result["reset_link"] = link
+        return Response(result)
 
 
 class PasswordResetConfirmView(APIView):
@@ -367,6 +404,10 @@ class PasswordResetConfirmView(APIView):
         except (ValueError, TypeError, User.DoesNotExist):
             return Response({"detail": "This reset link is invalid or expired."}, status=status.HTTP_400_BAD_REQUEST)
         if not default_token_generator.check_token(user, serializer.validated_data["token"]):
+            return Response({"detail": "This reset link is invalid or expired."}, status=status.HTTP_400_BAD_REQUEST)
+        from .models import PasswordResetRequest
+        approved = PasswordResetRequest.objects.filter(user=user, status=PasswordResetRequest.Status.APPROVED, reviewed_at__gte=timezone.now() - RESET_APPROVAL_WINDOW)
+        if not approved.exists():
             return Response({"detail": "This reset link is invalid or expired."}, status=status.HTTP_400_BAD_REQUEST)
         from rest_framework import serializers
         password = serializer.validated_data["password"]
