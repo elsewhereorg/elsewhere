@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch or pull request replaces the run still going.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Django refuses to start without a secret key outside DEBUG. This value is for CI only and protects nothing.
+  DJANGO_SECRET_KEY: ci-only-not-a-secret
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+      - name: Lint (oxlint)
+        run: bun run lint
+
+  checks:
+    name: Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt
+      - name: Type-check and build the frontend
+        run: bun run build
+      - name: Django system check
+        run: python backend/manage.py check --settings=config.test_settings
+      - name: Models and migrations are in sync
+        run: python backend/manage.py makemigrations --check --dry-run --settings=config.test_settings
+
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt
+      - name: Frontend tests
+        run: bun run test
+      # Labels are listed because Django's discovery from the repo root finds nothing (backend/ is not a package).
+      # An in-memory SQLite database is used, so no database service is needed.
+      - name: Backend tests
+        run: >
+          python backend/manage.py test
+          apps.accounts apps.communities apps.core apps.federation
+          apps.messaging apps.moderation apps.oauth2 apps.publishing
+          --settings=config.test_settings --verbosity 1
