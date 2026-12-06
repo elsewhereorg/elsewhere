@@ -1,0 +1,66 @@
+/* Experience pages (Moments, Blogs, Worlds, Discussions, Answers, Explore…) use the full width of
+   the screen and have no containers: no centred max-width column, no bordered or filled cards.
+   Structure comes from spacing and hairline dividers. Loaded last so it wins over older sheets. */
+.page-content.experience-page { width: 100%; max-width: none; margin-inline: 0; }
+.experience-page .creation-form, .experience-page .account-form { max-width: none; }
+
+/* cards become plain content */
+.experience-page :is(.moment-card, .world-card, .topic-aside, .explore-feature, .discussion-feature, .blog-editorial-feature, .admin-card) {
+  border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible;
+}
+.experience-page .world-card-footer { border-top: 0; }
+.experience-page :is(.blog-row-art, .explore-feature-art, .blog-feature-art, .discussion-illustration) { border: 0; border-radius: 4px; }
+.experience-page .explore-search { border-width: 0 0 1px; border-radius: 0; background: transparent; padding-inline: 0; }
+.experience-page :is(.creation-form input, .creation-form select, .creation-form textarea, .creation-form input[type='file']) { border-width: 0 0 1px; border-radius: 0; background: transparent; padding-inline: 0; }
+
+/* Moments */
+.mm-page { max-width: none; margin-inline: 0; }
+.mm-head { margin-top: 0; }
+.mm-feed { grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 44px 32px; align-items: start; }
+.mm-post { border-bottom: 0; padding-bottom: 0; }
+.mm-post > header { padding-inline: 0; }
+.mm-media { border: 0; border-radius: 4px; }
+.mm-body, .mm-actions { padding-inline: 0; }
+.mm-tabs { border-bottom-color: var(--color-border); }
+@media (min-width: 1600px) { .mm-feed { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); } }
+
+/* Blogs */
+.blog-search { max-width: 460px; padding-inline: 0; border-width: 0 0 1px; border-radius: 0; background: transparent; }
+.blog-directory { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 40px 28px; }
+.blog-card { border: 0; border-radius: 0; background: transparent; }
+.blog-card:hover .blog-card-body h3 { text-decoration: underline; text-underline-offset: 3px; }
+.blog-card-cover { border-radius: 4px; }
+.blog-card-body { padding: 12px 0 0; }
+
+/* Messages: no outer frame. The two panes sit directly on the page and are separated by one divider. */
+.mx { border: 0; border-radius: 0; background: transparent; }
+.mx-sidebar { background: transparent; }
+.mx-chat-head { background: transparent; }
+/* RTL messages: the bubble direction is set per message, so the time sits at the inline end (left for Arabic/Persian). */
+.mx-bubble time { unicode-bidi: isolate; }
+.mx-bubble[dir='rtl'] p { text-align: start; }
+
+/* Moments: show photos as they are, with no panel behind them. */
+.mm-media { display: flex; justify-content: center; background: transparent; }
+.mm-media img, .mm-media video { width: 100%; height: auto; }
+
+/* Experiences use the whole screen. Only sign-in/sign-up (forms) and single-post reading keep a measure. */
+.page-content.experience-page:not(.login-page, .signup-page, .post-detail-page), .page-content.mx-page { width: 100%; max-width: none; }
+.page-content.mx-page { padding-inline: 0; }
+.mm-feed { grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }
+@media (max-width: 760px) { .mm-feed { grid-template-columns: minmax(0, 1fr); } }
+
+/* Moments and Messages live inside the normal app frame (rail and top bar) and fill the whole content area it provides. */
+.page-content.mm-page { width: 100%; max-width: none; margin: 0; padding: 0 clamp(22px, 3.2vw, 48px); min-height: calc(100dvh - 72px); }
+.page-content.mx-page { width: 100%; max-width: none; padding: 0 0 16px; }
+.mm-back, .mx-sidebar-head > a.mx-icon-btn { display: none; }
+.mx-sidebar-head h2 { flex: 1; }
+
+.mm-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 0 0 4px; border-bottom: 1px solid var(--color-border); }
+.mm-bar-side { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.mm-bar-end { justify-content: flex-end; }
+.mm-bar h1 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
+.mm-bar .mm-tabs { margin: 0; border-bottom: 0; }
+.mm-bar .mm-tabs button { padding: 14px 14px; }
+.mm-body { padding: 20px 0 72px; }
+@media (max-width: 760px) { .mm-bar { grid-template-columns: 1fr auto; } .mm-bar .mm-tabs { grid-column: 1 / -1; grid-row: 2; justify-self: center; } }

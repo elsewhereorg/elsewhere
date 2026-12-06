@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100">
+  <rect width="900" height="1100" fill="#c6dfe4"/><circle cx="690" cy="185" r="88" fill="#f4d2a6"/>
+  <path d="M0 420q160-120 320-12t310-8q130-90 270-10v710H0z" fill="#91a99c"/><path d="M0 560q170-70 330 20t300-5q140-75 270-15v540H0z" fill="#5f8990"/>
+  <path d="M0 680q170-40 340 30t300-10q150-55 260-5v405H0z" fill="#3e7482"/>
+  <path d="M0 830q180-50 355 10t310-5q130-40 235-5" fill="none" stroke="#c6e0d9" stroke-width="15"/>
+  <path d="M0 910q175-40 340 15t310-5q130-30 250 0" fill="none" stroke="#d5e6dc" stroke-width="8"/>
+  <path d="M0 0h900v280q-150 30-300-12t-300 8q-170 36-300-4z" fill="#b3d2db"/>
+  <path d="M0 520 155 350l100 110 110-185 135 205 100-110 120 145 95-95 85 100v90H0z" fill="#6e8d7e"/>
+  <path d="M0 1040q140-55 280 0t280 0q160-50 340 0v60H0z" fill="#e2d2b8"/>
+  <path d="M80 1040q130-90 260-20M580 1050q120-70 240-20" fill="none" stroke="#fff0d6" stroke-width="12"/>
+  <g fill="#354d42"><path d="M760 560q-55-100 10-170 60 75-10 170z"/><path d="M780 570q15-115 95-115-20 100-95 115z"/><path d="M760 575v170" stroke="#354d42" stroke-width="13"/></g>
+</svg>

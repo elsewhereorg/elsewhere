@@ -1,0 +1,5 @@
+/* Moving between Stories: the new frame eases in rather than snapping. The open/close grow-from-the-bubble motion lives in StoryViewer.tsx (Web Animations). */
+@media (prefers-reduced-motion: no-preference) {
+  .mm-story-stage .sc { animation: mm-story-frame-in .22s ease-out both; }
+}
+@keyframes mm-story-frame-in { from { opacity: .35; transform: scale(1.025); } }

@@ -1,0 +1,173 @@
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    profiles: ["s3"]
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-elsewhere-admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-}
+    volumes:
+      - object_data:/data
+    ports:
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+
+  minio-init:
+    image: minio/mc:latest
+    profiles: ["s3"]
+    restart: "no"
+    depends_on:
+      - minio
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        for attempt in $(seq 1 60); do
+          if mc alias set elsewhere http://minio:9000 "$${MINIO_ROOT_USER}" "$${MINIO_ROOT_PASSWORD}" >/dev/null 2>&1; then
+            mc mb --ignore-existing "elsewhere/$${AWS_STORAGE_BUCKET_NAME}";
+            exit 0;
+          fi;
+          sleep 2;
+        done;
+        echo 'MinIO did not become ready in time.' >&2;
+        exit 1
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-elsewhere-admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-}
+      AWS_STORAGE_BUCKET_NAME: ${AWS_STORAGE_BUCKET_NAME:-elsewhere-media}
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: elsewhere
+      POSTGRES_USER: elsewhere
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the project .env file}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U elsewhere -d elsewhere"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in the project .env file}
+      DJANGO_DEBUG: "false"
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      DB_HOST: db
+      DB_NAME: elsewhere
+      DB_USER: elsewhere
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:-http://localhost:5173}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      AUTH_REFRESH_COOKIE_SECURE: ${AUTH_REFRESH_COOKIE_SECURE:-true}
+      REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-false}
+      EXTERNAL_API_ENABLED: ${EXTERNAL_API_ENABLED:-true}
+      API_DOCS_PUBLIC: ${API_DOCS_PUBLIC:-false}
+      THIRD_PARTY_REGISTRATION_ENABLED: ${THIRD_PARTY_REGISTRATION_ENABLED:-false}
+      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}
+      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-Elsewhere <no-reply@example.com>}
+      EMAIL_HOST: ${EMAIL_HOST:-localhost}
+      EMAIL_PORT: ${EMAIL_PORT:-25}
+      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
+      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+      EMAIL_USE_TLS: ${EMAIL_USE_TLS:-false}
+      EMAIL_USE_SSL: ${EMAIL_USE_SSL:-false}
+      INSTANCE_NAME: ${INSTANCE_NAME:-Elsewhere}
+      INSTANCE_DOMAIN: ${INSTANCE_DOMAIN:-localhost}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      AWS_STORAGE_BUCKET_NAME: ${AWS_STORAGE_BUCKET_NAME:-}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
+      AWS_S3_REGION_NAME: ${AWS_S3_REGION_NAME:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      ACTIVITYPUB_PRIVATE_KEY: ${ACTIVITYPUB_PRIVATE_KEY:-}
+      ACTIVITYPUB_PUBLIC_KEY: ${ACTIVITYPUB_PUBLIC_KEY:-}
+      ACTIVITYPUB_ACTOR_URI: ${ACTIVITYPUB_ACTOR_URI:-https://localhost/federation/instance/}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - media_data:/app/media
+      - static_data:/app/staticfiles
+
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    command: ["celery", "-A", "config", "worker", "--loglevel=INFO"]
+    environment: &backend_environment
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in the project .env file}
+      DJANGO_DEBUG: "false"
+      DB_HOST: db
+      DB_NAME: elsewhere
+      DB_USER: elsewhere
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      INSTANCE_NAME: ${INSTANCE_NAME:-Elsewhere}
+      INSTANCE_DOMAIN: ${INSTANCE_DOMAIN:-localhost}
+      AWS_STORAGE_BUCKET_NAME: ${AWS_STORAGE_BUCKET_NAME:-}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
+      AWS_S3_REGION_NAME: ${AWS_S3_REGION_NAME:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      ACTIVITYPUB_PRIVATE_KEY: ${ACTIVITYPUB_PRIVATE_KEY:-}
+      ACTIVITYPUB_PUBLIC_KEY: ${ACTIVITYPUB_PUBLIC_KEY:-}
+      ACTIVITYPUB_ACTOR_URI: ${ACTIVITYPUB_ACTOR_URI:-https://localhost/federation/instance/}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  beat:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    command: ["celery", "-A", "config", "beat", "--loglevel=INFO"]
+    environment: *backend_environment
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${ELSEWHERE_PORT:-5173}:80"
+    volumes:
+      - media_data:/usr/share/nginx/html/media:ro
+    depends_on:
+      - backend
+
+volumes:
+  redis_data:
+  object_data:
+  postgres_data:
+  media_data:
+  static_data:

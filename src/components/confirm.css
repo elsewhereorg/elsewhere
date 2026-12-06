@@ -1,0 +1,18 @@
+.confirm-backdrop { position:fixed; inset:0; z-index:1000; display:grid; place-items:center; padding:20px; background:rgba(0,0,0,.55); font-family:inherit; }
+.confirm-dialog { width:min(100%,400px); padding:22px; border:1px solid var(--color-border); border-radius:14px; background:var(--color-surface-raised); color:var(--color-text-primary); box-shadow:0 24px 60px rgba(0,0,0,.4); }
+.confirm-dialog h2 { margin:0; font-size:17px; font-weight:700; letter-spacing:-.2px; }
+.confirm-dialog p { margin:8px 0 0; color:var(--color-text-secondary); font-size:14px; line-height:1.55; }
+.confirm-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:22px; }
+.confirm-actions button { min-height:38px; padding:0 16px; border:1px solid var(--color-border); border-radius:8px; font:inherit; font-size:14px; font-weight:650; cursor:pointer; }
+.confirm-cancel { background:transparent; color:var(--color-text-primary); }
+.confirm-cancel:hover { background:var(--color-surface-soft); }
+.confirm-accept { border-color:transparent; background:var(--color-text-primary); color:var(--color-background); }
+.confirm-accept:hover { opacity:.88; }
+.confirm-danger { background:var(--color-coral, #e5604d); color:#fff; }
+.confirm-actions button:focus-visible { outline:2px solid var(--color-text-secondary); outline-offset:2px; }
+@media (prefers-reduced-motion:no-preference) {
+  .confirm-backdrop { animation:confirm-fade .12s ease-out both; }
+  .confirm-dialog { animation:confirm-pop .16s ease-out both; }
+}
+@keyframes confirm-fade { from { opacity:0; } }
+@keyframes confirm-pop { from { opacity:0; transform:translateY(6px) scale(.98); } }

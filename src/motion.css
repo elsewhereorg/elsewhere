@@ -1,0 +1,40 @@
+/* App-wide motion. Short, one-shot, and gated by the user's animations setting
+   (data-animations='on') plus prefers-reduced-motion. Nothing loops. */
+@keyframes mo-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes mo-fade { from { opacity: 0; } }
+@keyframes mo-pop-in { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
+@keyframes mo-slide-in { from { transform: translateX(-100%); } }
+@keyframes mo-like { 0% { transform: scale(1); } 40% { transform: scale(1.3); } 100% { transform: scale(1); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-shell[data-animations='on'] {
+    /* Page changes: content eases in whenever a route mounts. */
+    & .page-content, & .home-layout { animation: mo-rise .24s ease-out both; }
+    /* Lists: first few items stagger in. */
+    & :is(.post-card, .discussion-row, .answer-row, .world-card, .moment-card, .blog-row, .notification-item) { animation: mo-rise .26s ease-out both; }
+    & :is(.post-card, .discussion-row, .answer-row, .world-card, .moment-card):nth-child(2) { animation-delay: 40ms; }
+    & :is(.post-card, .discussion-row, .answer-row, .world-card, .moment-card):nth-child(3) { animation-delay: 80ms; }
+    & :is(.post-card, .discussion-row, .answer-row, .world-card, .moment-card):nth-child(4) { animation-delay: 120ms; }
+    & :is(.post-card, .discussion-row, .answer-row, .world-card, .moment-card):nth-child(n+5) { animation-delay: 150ms; }
+    /* Overlays */
+    & .notification-popover { animation: mo-pop-in .16s ease-out both; transform-origin: top right; }
+    & .mobile-menu-backdrop { animation: mo-fade .18s ease-out both; }
+    & .mobile-menu-panel { animation: mo-slide-in .22s cubic-bezier(.2,.8,.2,1) both; }
+    & .post-owner-menu-panel { animation: mo-pop-in .14s ease-out both; }
+    & :is(.form-error, .studio-error, .studio-notice) { animation: mo-rise .18s ease-out both; }
+    /* Likes and unread counts */
+    & .post-action.liked svg { animation: mo-like .3s ease-out; }
+    & .notification-count { animation: mo-like .3s ease-out; }
+
+    /* Hover and press feedback */
+    & :is(.nav-link, .rail-action, .icon-button, .write-button, .toolbar-link, .join-button, .joined-button, .experience-button, .post-action, .feed-tab, .home-timeline-tabs button, .experience-tabs button) { transition: background-color .15s ease, color .15s ease, border-color .15s ease, transform .12s ease, opacity .15s ease; }
+    & .nav-link svg { transition: transform .18s ease, color .15s ease; }
+    & :is(.write-button, .icon-button, .join-button, .joined-button, .experience-button, .post-action):active:not(:disabled) { transform: scale(.95); }
+    & .post-card, & .discussion-row, & .answer-row { transition: background-color .15s ease; }
+    & .home-timeline-tabs button::after { transition: transform .2s ease, opacity .2s ease; }
+  }
+  @media (hover: hover) {
+    .app-shell[data-animations='on'] .nav-link:hover svg { transform: translateX(2px); }
+    .app-shell[data-animations='on'] .post-action:hover svg { transform: scale(1.12); }
+  }
+}

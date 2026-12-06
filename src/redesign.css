@@ -1,0 +1,237 @@
+/* Elsewhere redesign layer. Loaded last; restyles the shell and feed on the
+   existing class names. One bold idea: the feed is a route. Posts are stops
+   joined by a dashed line. Everything else stays quiet. */
+
+body { font-family: var(--font-ui); font-size: 16px; line-height: 1.5; }
+h1, h2, h3 { font-family: var(--font-ui); text-wrap: balance; }
+.wordmark, .home-feed-heading h1, .compact-page-heading h1, .page-intro h1, .section-page h1, .post-detail-heading h1, .home-context-heading h2, .feed-state h2 { font-family: var(--font-brand); }
+.theme-root, .app-shell { font-family: var(--font-ui); }
+
+/* ---------- Wordmark ---------- */
+.elsewhere-mark rect { fill: var(--color-accent); }
+.elsewhere-mark g { stroke: var(--color-accent-foreground); }
+.elsewhere-mark { width: 28px; height: 28px; border-radius: 8px; }
+.wordmark { gap: 11px; margin: 0 0 40px 4px; font-size: 27px; font-weight: 800; letter-spacing: -1.4px; }
+
+/* ---------- Rail ---------- */
+.app-shell { --rail-width: 248px; }
+.left-rail { padding: 30px 22px 22px; border-right: 0; background: var(--color-background); }
+.instance-switcher { padding: 0 0 18px 4px; border: 0; border-bottom: 1px solid var(--color-border); border-radius: 0; background: transparent; }
+.instance-avatar { width: 32px; height: 32px; border-radius: 50%; font-family: var(--font-text); font-size: 20px; }
+.instance-copy strong { font-size: 15px; font-weight: 650; }
+.instance-copy small { font-size: 13px; }
+.rail-label { display: none; }
+.left-rail>.rail-label { display: none; }
+.primary-nav { gap: 2px; margin-top: 22px; }
+.nav-link { gap: 14px; min-height: 44px; padding: 0 10px 0 4px; border-radius: 0; font-size: 17px; font-weight: 550; color: var(--color-text-secondary); }
+.nav-link svg { color: var(--color-text-tertiary); }
+.nav-link:hover { background: transparent; color: var(--color-text-primary); }
+.nav-link:hover svg { color: var(--color-text-primary); }
+.nav-link.active { background: transparent; color: var(--color-text-primary); font-weight: 750; }
+.nav-link.active svg { color: var(--color-accent-strong); }
+/* the active stop on the route */
+.nav-link.active::before { top: 50%; bottom: auto; left: -14px; width: 8px; height: 8px; border-radius: 50%; background: var(--color-accent-strong); transform: translateY(-50%); }
+.rail-action { padding: 9px 4px; border-radius: 6px; font-size: 14px; }
+.profile-switcher { padding: 16px 4px 0; }
+.profile-copy strong { font-size: 15px; }
+.profile-copy small { font-size: 13px; }
+.avatar { font-size: 14px; font-weight: 700; }
+.avatar-you, .avatar-sky, .avatar-lavender, .avatar-coral, .avatar-leaf { color: var(--color-accent-foreground); background: var(--color-accent); }
+
+/* ---------- Top bar ---------- */
+.topbar { height: 72px; border-bottom: 0; background: color-mix(in srgb, var(--color-background) 88%, transparent); }
+.search-box { height: 44px; border: 0; border-radius: 22px; padding: 0 18px; background: var(--color-surface-soft); }
+.search-box:focus-within { background: var(--color-surface-raised); box-shadow: 0 0 0 2px var(--color-accent); }
+.search-box input { font-size: 15px; }
+.search-box kbd { border: 0; font-family: var(--font-ui); font-size: 12px; background: var(--color-surface); }
+.icon-button { width: 42px; height: 42px; border-radius: 50%; }
+.write-button { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 22px; border: 0; border-radius: 22px; color: var(--color-accent-foreground); background: var(--color-accent); font-size: 15px; font-weight: 700; cursor: pointer; transition: background-color 140ms ease; }
+.write-button:hover { background: var(--color-accent-hover); }
+.write-button:disabled { opacity: .55; cursor: wait; }
+.notification-count { background: var(--color-coral); color: #111214; }
+.notification-popover { border-radius: 16px; width: 340px; }
+.notification-popover-title, .notification-item small { font-size: 14px; }
+.notification-item strong { font-size: 14px; }
+
+/* ---------- Home ---------- */
+.home-layout { grid-template-columns: minmax(0, 660px) minmax(220px, 290px); gap: 64px; }
+.home-feed-heading { padding: 26px 0 10px; }
+.home-feed-heading h1 { font-size: clamp(40px, 5vw, 58px); font-weight: 800; letter-spacing: -0.045em; line-height: .98; }
+
+.home-timeline-tabs { display: flex; gap: 28px; border-bottom: 1px solid var(--color-border); }
+.home-timeline-tabs button { min-height: 48px; padding: 0; font-size: 17px; font-weight: 600; }
+.home-timeline-tabs button.selected { color: var(--color-text-primary); font-weight: 750; }
+.home-timeline-tabs button.selected::after { right: 0; left: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--color-accent-strong); }
+
+.home-page .quick-compose { min-height: 76px; padding: 18px 0; border-bottom: 0; font-family: var(--font-text); font-size: 20px; font-style: italic; color: var(--color-text-tertiary); }
+.home-page .quick-compose:hover { background: transparent; color: var(--color-text-primary); }
+.home-page .quick-compose .avatar { width: 42px; height: 42px; font-family: var(--font-ui); font-style: normal; font-size: 17px; color: var(--color-accent-foreground); background: var(--color-accent); }
+.home-page .compose-plus { width: 34px; height: 34px; border-radius: 50%; color: var(--color-accent-foreground); background: var(--color-text-primary); }
+.home-composer { display: flex; gap: 14px; padding: 20px 0 24px; border-bottom: 1px solid var(--color-border); }
+.home-composer-avatar { display: grid; place-items: center; width: 42px; height: 42px; flex: 0 0 auto; border-radius: 50%; color: var(--color-accent-foreground); background: var(--color-accent); font-weight: 700; }
+.home-composer-fields { flex: 1; min-width: 0; }
+.home-composer textarea { width: 100%; padding: 4px 0; border: 0; outline: 0; resize: vertical; color: var(--color-text-primary); background: transparent; font-family: var(--font-text); font-size: 21px; line-height: 1.5; }
+.home-composer textarea::placeholder { color: var(--color-text-tertiary); }
+.home-composer-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--color-border); color: var(--color-text-tertiary); font-size: 14px; }
+.home-composer-footer>div { display: flex; gap: 8px; }
+.home-composer-cancel { height: 40px; padding: 0 16px; border: 0; border-radius: 20px; color: var(--color-text-secondary); background: transparent; font-size: 15px; cursor: pointer; }
+.home-composer-cancel:hover { background: var(--color-surface-soft); }
+.home-publish-button { height: 40px; padding: 0 22px; border: 0; border-radius: 20px; color: var(--color-accent-foreground); background: var(--color-accent); font-size: 15px; font-weight: 700; cursor: pointer; }
+.home-publish-button:disabled { opacity: .45; cursor: not-allowed; }
+
+.home-page .feed-state { align-items: start; justify-items: start; padding: 48px 0; text-align: left; }
+.home-page .feed-state h2 { font-size: 26px; font-weight: 750; letter-spacing: -.03em; }
+.home-page .feed-state p { font-family: var(--font-text); font-size: 19px; color: var(--color-text-secondary); }
+.home-page .feed-state a { font-size: 16px; color: var(--color-accent-strong); }
+.feed-error button { margin-top: 12px; padding: 8px 16px; border: 1px solid var(--color-border-strong); border-radius: 18px; background: transparent; font-size: 14px; cursor: pointer; }
+
+/* ---------- The route: posts as stops ---------- */
+.feed-list { position: relative; padding-top: 6px; }
+.home-page .post-card { padding: 22px 8px 30px 0; border-bottom: 0; border-radius: 0; }
+.home-page .post-card:hover { background: transparent; }
+.home-page .post-card::before { position: absolute; top: 72px; bottom: -22px; left: 21px; border-left: 2px dotted var(--color-route); content: ''; }
+.home-page .post-card:last-child::before { display: none; }
+.home-page .post-card:focus-visible { outline: 2px solid var(--color-accent-strong); outline-offset: 2px; border-radius: 6px; }
+.home-page .post-header { gap: 16px; }
+.home-page .post-avatar-link img, .home-page .post-avatar-link .avatar { position: relative; width: 44px; height: 44px; border: 3px solid var(--color-background); box-sizing: content-box; margin: -3px; border-radius: 50%; font-size: 17px; object-fit: cover; }
+.home-page .post-author { gap: 1px; }
+.home-page .post-author strong { font-size: 17px; font-weight: 750; letter-spacing: -.01em; }
+.home-page .post-author>span { font-size: 14px; }
+.home-page .post-content-link { margin: 8px 0 12px 60px; }
+.home-page .post-body, .home-page .post-content-link .post-body { font-family: var(--font-text); font-size: 21px; line-height: 1.55; letter-spacing: -.003em; color: var(--color-text-primary); }
+.home-page .post-content-link:hover .post-body { text-decoration: none; }
+.home-page .post-actions { margin-left: 60px; gap: 10px; }
+.home-page .post-action { min-width: 0; min-height: 36px; padding: 0 12px 0 8px; border-radius: 18px; gap: 7px; font-size: 15px; font-weight: 550; transition: background-color 140ms ease, color 140ms ease; }
+.home-page .post-action:hover { color: var(--color-text-primary); background: var(--color-surface-soft); }
+.home-page .post-action.liked { color: var(--color-coral); }
+.home-page .post-action.saved { color: var(--color-accent-strong); }
+.post-inline-editor { margin-left: 60px; }
+.post-inline-editor textarea { font-family: var(--font-text); font-size: 19px; border-radius: 10px; }
+.post-inline-editor button { font-size: 14px; min-height: 36px; border-radius: 18px; }
+.post-owner-menu-panel { width: 220px; border-radius: 14px; }
+.post-owner-menu-panel button { font-size: 15px; min-height: 40px; }
+.post-owner-menu-label { font-size: 13px; }
+
+/* ---------- Context column ---------- */
+.home-context-column { padding-top: 34px; }
+.home-context-section { padding: 0 0 26px; border-bottom: 0; }
+.home-context-heading h2 { font-size: 20px; font-weight: 800; letter-spacing: -.02em; }
+.home-person-row { gap: 12px; padding: 8px 0; }
+.home-person-avatar { width: 40px; height: 40px; border-radius: 50%; font-size: 15px; font-weight: 700; color: var(--color-accent-foreground); background: var(--color-accent); }
+.home-person-copy strong { font-size: 16px; font-weight: 650; }
+.home-person-copy small, .home-world-row small, .home-context-empty, .home-topic-row small { font-size: 14px; line-height: 1.45; }
+.home-world-row { padding: 8px 0; }
+.home-world-row strong, .home-topic-row span { font-size: 16px; font-weight: 650; }
+.home-context-more { font-size: 15px; color: var(--color-accent-strong); font-weight: 650; }
+
+/* ---------- Post detail + shared pages ---------- */
+.post-detail-heading h1 { font-size: 22px; font-weight: 750; }
+.post-detail-body { font-family: var(--font-text); font-size: 26px; line-height: 1.5; }
+.post-reply p { font-family: var(--font-text); font-size: 19px; line-height: 1.55; }
+.post-detail-original>header strong, .post-reply header strong { font-size: 16px; }
+.post-detail-original>header small, .post-reply header small, .post-detail-stats, .post-replies-heading span { font-size: 14px; }
+.post-replies-heading h2 { font-size: 20px; }
+.compact-page-heading h1 { font-size: clamp(34px, 4.5vw, 48px); font-weight: 800; letter-spacing: -.04em; line-height: 1; }
+.account-form { font-size: 16px; }
+.account-form label { font-size: 15px; font-weight: 600; }
+.account-form input:not([type=checkbox]), .account-form textarea { font-size: 16px; }
+.page-intro h1, .section-page h1 { font-weight: 800; letter-spacing: -.04em; }
+.page-content p, .page-content li { font-size: max(1em, 15px); }
+.app-error { font-size: 15px; }
+
+/* ---------- Mobile ---------- */
+@media (max-width: 1050px) {
+  .home-layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .home-context-column { display: none; }
+}
+@media (max-width: 650px) {
+  .home-feed-heading h1 { font-size: 40px; }
+  .home-page .post-body, .home-page .post-content-link .post-body { font-size: 19px; }
+  .home-page .post-content-link, .home-page .post-actions, .post-inline-editor { margin-left: 0; }
+  .home-page .post-card::before { display: none; }
+  .nav-link { font-size: 18px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; } }
+
+.search-box kbd { white-space: nowrap; }
+.home-page .post-card::before { border-left: 2px dashed var(--color-route); opacity: .9; }
+
+/* ---------- Scale pass: between the original and the first redesign ---------- */
+body { font-size: 14px; }
+.wordmark { font-size: 24px; margin-bottom: 32px; }
+.elsewhere-mark { width: 25px; height: 25px; border-radius: 6px; }
+.left-rail { padding: 26px 18px 18px; }
+.instance-copy strong { font-size: 13px; }
+.instance-copy small { font-size: 11px; }
+.nav-link { min-height: 38px; gap: 12px; font-size: 14px; }
+.rail-action { font-size: 12.5px; }
+.profile-copy strong { font-size: 13px; }
+.profile-copy small { font-size: 11px; }
+.avatar { font-size: 12px; }
+.topbar { height: 62px; }
+.search-box { height: 38px; padding: 0 15px; }
+.search-box input { font-size: 13px; }
+.search-box kbd { font-size: 10px; }
+.icon-button { width: 36px; height: 36px; }
+.write-button { height: 38px; padding: 0 18px; font-size: 13px; }
+.notification-popover { width: 300px; }
+.notification-popover-title, .notification-item small, .notification-item strong { font-size: 12px; }
+
+.home-layout { grid-template-columns: minmax(0, 640px) minmax(210px, 270px); gap: 52px; }
+.home-feed-heading { padding: 20px 0 8px; }
+.home-feed-heading h1 { font-size: clamp(30px, 3.6vw, 40px); }
+.home-timeline-tabs { gap: 24px; }
+.home-timeline-tabs button { min-height: 42px; font-size: 14px; }
+.home-page .quick-compose { min-height: 64px; padding: 14px 0; font-size: 17px; }
+.home-page .quick-compose .avatar, .home-composer-avatar { width: 36px; height: 36px; font-size: 14px; }
+.home-page .compose-plus { width: 30px; height: 30px; }
+.home-composer textarea { font-size: 18px; }
+.home-composer-footer { font-size: 12px; }
+.home-composer-cancel, .home-publish-button { height: 34px; font-size: 13px; }
+.home-page .feed-state h2 { font-size: 21px; }
+.home-page .feed-state p { font-size: 16px; }
+.home-page .feed-state a { font-size: 14px; }
+
+.home-page .post-card { padding: 18px 8px 24px 0; }
+.home-page .post-card::before { top: 62px; bottom: -18px; left: 18px; }
+.home-page .post-header { gap: 13px; }
+.home-page .post-avatar-link img, .home-page .post-avatar-link .avatar { width: 36px; height: 36px; font-size: 14px; }
+.home-page .post-author strong { font-size: 14px; }
+.home-page .post-author>span { font-size: 12px; }
+.home-page .post-content-link { margin: 6px 0 10px 52px; }
+.home-page .post-body, .home-page .post-content-link .post-body { font-size: 17px; line-height: 1.55; }
+.home-page .post-actions { margin-left: 52px; gap: 6px; }
+.home-page .post-action { min-height: 32px; font-size: 13px; }
+.post-inline-editor { margin-left: 52px; }
+.post-inline-editor textarea { font-size: 16px; }
+.post-inline-editor button { font-size: 12px; min-height: 32px; }
+.post-owner-menu-panel { width: 200px; }
+.post-owner-menu-panel button { font-size: 13px; min-height: 36px; }
+.post-owner-menu-label { font-size: 11px; }
+
+.home-context-column { padding-top: 26px; }
+.home-context-heading h2 { font-size: 16px; }
+.home-person-avatar { width: 34px; height: 34px; font-size: 13px; }
+.home-person-copy strong { font-size: 13.5px; }
+.home-person-copy small, .home-world-row small, .home-context-empty, .home-topic-row small { font-size: 12px; }
+.home-world-row strong, .home-topic-row span { font-size: 13.5px; }
+.home-context-more { font-size: 13px; }
+
+.post-detail-heading h1 { font-size: 19px; }
+.post-detail-body { font-size: 21px; }
+.post-reply p { font-size: 16px; }
+.post-detail-original>header strong, .post-reply header strong { font-size: 14px; }
+.post-detail-original>header small, .post-reply header small, .post-detail-stats, .post-replies-heading span { font-size: 12px; }
+.post-replies-heading h2 { font-size: 17px; }
+.compact-page-heading h1 { font-size: clamp(28px, 3.6vw, 38px); }
+.account-form { font-size: 14px; }
+.account-form label { font-size: 13px; }
+.account-form input:not([type=checkbox]), .account-form textarea { font-size: 14px; }
+.page-content p, .page-content li { font-size: max(1em, 13px); }
+.app-error { font-size: 13px; }
+@media (max-width: 650px) {
+  .home-feed-heading h1 { font-size: 32px; }
+  .home-page .post-body, .home-page .post-content-link .post-body { font-size: 16px; }
+  .nav-link { font-size: 15px; }
+}
+.home-page .compose-plus { color: var(--color-background); }
