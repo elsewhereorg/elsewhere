@@ -376,12 +376,12 @@ class BlogArticleViewSet(SlugLookupMixin, viewsets.ModelViewSet):
         comment = serializer.save(article=article, author=request.user)
         actor = request.user
         notified = set()
-        if notify(recipient=article.author, actor=actor, kind="article_comment", message=f"@{actor.handle} commented on “{article.title[:80]}”", target_type="article", target_id=article.pk):
+        if notify(recipient=article.author, actor=actor, kind="article_comment", message=f"@{actor.handle} commented on “{article.title[:80]}”", target_type="article", target_id=f"{article.author_id}/{article.slug}"):
             notified.add(article.author_id)
         if parent is not None and parent.author_id not in notified:
-            if notify(recipient=parent.author, actor=actor, kind="comment_reply", message=f"@{actor.handle} replied to your comment", target_type="article", target_id=article.pk):
+            if notify(recipient=parent.author, actor=actor, kind="comment_reply", message=f"@{actor.handle} replied to your comment", target_type="article", target_id=f"{article.author_id}/{article.slug}"):
                 notified.add(parent.author_id)
-        notify_mentions(actor=actor, text=comment.body, message=f"@{actor.handle} mentioned you in a comment", target_type="article", target_id=article.pk, can_view=lambda user: True, skip_ids=notified)
+        notify_mentions(actor=actor, text=comment.body, message=f"@{actor.handle} mentioned you in a comment", target_type="article", target_id=f"{article.author_id}/{article.slug}", can_view=lambda user: True, skip_ids=notified)
         return Response(ArticleCommentSerializer(comment, context={"request": request}).data, status=201)
 
     @action(detail=True, methods=["delete"], url_path=r"comments/(?P<comment_id>\d+)")

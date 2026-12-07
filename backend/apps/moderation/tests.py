@@ -19,6 +19,8 @@ class ModerationAPITests(TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(UserRelation.objects.filter(owner=self.reporter, target=self.target, kind="block").count(), 1)
         self.assertFalse(Follow.objects.filter(follower=self.reporter, following=self.target).exists())
+        listed = self.client.get("/api/v1/relations/").data["results"][0]
+        self.assertEqual((listed["target_handle"], listed["target_display_name"], listed["target_avatar"]), (self.target.handle, self.target.display_name, None))
         self.client.force_authenticate(self.target)
         self.assertEqual(self.client.get("/api/v1/relations/").data["count"], 0)
 

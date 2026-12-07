@@ -139,7 +139,9 @@ class ArticleCommentTests(TestCase):
         response = self.client.post(self.url(), {"body": "Lovely piece"}, format="json")
         self.assertEqual(response.status_code, 201)
         self.assertTrue(response.data["can_delete"])
-        self.assertTrue(Notification.objects.filter(recipient=self.author, kind="article_comment").exists())
+        note = Notification.objects.get(recipient=self.author, kind="article_comment")
+        # Slugs are unique per author, so the target names both.
+        self.assertEqual((note.target_type, note.target_id), ("article", f"{self.author.pk}/{self.article.slug}"))
         listing = APIClient().get(self.url())
         self.assertEqual([item["body"] for item in listing.data["results"]], ["Lovely piece"])
         self.assertEqual(APIClient().get(f"/api/v1/blogs/{self.article.slug}/").data["comment_count"], 1)

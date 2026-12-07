@@ -9,9 +9,13 @@ class ReportSerializer(serializers.ModelSerializer):
 
 class UserRelationSerializer(serializers.ModelSerializer):
     target_handle = serializers.CharField(source="target.handle", read_only=True)
+    target_display_name = serializers.CharField(source="target.display_name", read_only=True)
+    target_avatar = serializers.SerializerMethodField()
+    def get_target_avatar(self, obj) -> str | None:
+        return obj.target.avatar.url if obj.target.avatar else None
     class Meta:
         model = UserRelation
-        fields = ["id", "target", "target_handle", "kind", "created_at"]
+        fields = ["id", "target", "target_handle", "target_display_name", "target_avatar", "kind", "created_at"]
         read_only_fields = ["id", "created_at"]
     def validate_target(self, target):
         request = self.context["request"]
