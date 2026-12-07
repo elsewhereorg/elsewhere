@@ -154,6 +154,10 @@ API_DOCS_PUBLIC = os.getenv("API_DOCS_PUBLIC", "false").lower() == "true"
 THIRD_PARTY_REGISTRATION_ENABLED = os.getenv("THIRD_PARTY_REGISTRATION_ENABLED", "false").lower() == "true"
 REQUIRE_EMAIL_VERIFICATION = os.getenv("REQUIRE_EMAIL_VERIFICATION", "false").lower() == "true"
 # Email is optional. When false (the default) the approving administrator receives the one-time reset link and hands it to the account owner.
+# Push notifications are sent through Expo's push service, so no APNs/FCM credentials live on this server.
+PUSH_ENABLED = os.getenv("PUSH_ENABLED", "true").lower() == "true"
+EXPO_PUSH_URL = os.getenv("EXPO_PUSH_URL", "https://exp.host/--/api/v2/push/send")
+EXPO_ACCESS_TOKEN = os.getenv("EXPO_ACCESS_TOKEN", "")
 PASSWORD_RESET_EMAIL_ENABLED = os.getenv("PASSWORD_RESET_EMAIL_ENABLED", "false").lower() == "true"
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = AUTH_REFRESH_COOKIE_SECURE
 SECURE_CONTENT_TYPE_NOSNIFF = True
