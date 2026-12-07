@@ -58,6 +58,9 @@ class NotificationViewSet(ModelViewSet):
             notification.read_at = timezone.now()
             notification.save(update_fields=["read_at"])
         return Response(self.get_serializer(notification).data)
+    @action(detail=False, methods=["get"], url_path="unread-count")
+    def unread_count(self, request):
+        return Response({"count": self.get_queryset().filter(read_at__isnull=True).count()})
     @action(detail=False, methods=["post"])
     def read_all(self, request):
         Notification.objects.filter(recipient=request.user, read_at__isnull=True).update(read_at=timezone.now())

@@ -159,3 +159,19 @@ class PushDeliveryTests(APITestCase):
         PushDevice.objects.bulk_create([PushDevice(user=self.alice, token=f"ExpoPushToken[t{i}]", platform="android", install_secret_hash=INSTALL_HASH) for i in range(150)])
         self.notify()
         self.assertEqual([len(call.args[0]) for call in post.call_args_list], [100, 51])
+
+
+class UnreadCountTests(APITestCase):
+    def test_counts_only_visible_unread_notifications(self):
+        User = get_user_model()
+        alice = User.objects.create_user(username="uc-alice", email="uca@example.test", handle="ucalice", password="a-long-test-password")
+        bob = User.objects.create_user(username="uc-bob", email="ucb@example.test", handle="ucbob", password="a-long-test-password")
+        carol = User.objects.create_user(username="uc-carol", email="ucc@example.test", handle="uccarol", password="a-long-test-password")
+        Notification.objects.create(recipient=alice, actor=bob, kind="like", message="liked")
+        Notification.objects.create(recipient=alice, actor=carol, kind="like", message="liked")
+        read = Notification.objects.create(recipient=alice, actor=bob, kind="like", message="liked")
+        read.read_at = read.created_at
+        read.save()
+        UserRelation.objects.create(owner=alice, target=carol, kind="mute")
+        self.client.force_authenticate(alice)
+        self.assertEqual(self.client.get("/api/v1/notifications/unread-count/").data, {"count": 1})
