@@ -6,6 +6,7 @@ type IconName =
   | 'message-circle' | 'message-square' | 'menu' | 'moon' | 'more' | 'plus'
   | 'search' | 'send' | 'shield' | 'sun' | 'close' | 'arrow-left' | 'arrow-right'
   | 'arrow-up-right' | 'check' | 'lock' | 'upload' | 'users' | 'wand'
+  | 'repeat' | 'quote' | 'calendar' | 'megaphone' | 'rss' | 'flag' | 'slash' | 'volume-x' | 'trash'
 
 type IconProps = { size?: number; strokeWidth?: number; fill?: string; className?: string }
 
@@ -41,6 +42,15 @@ const drawings: Record<IconName, ReactNode> = {
   lock: <><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></>,
   upload: <><path d="M12 16V4m-5 5 5-5 5 5"/><path d="M4 16v4h16v-4"/></>,
   users: <><path d="M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M9.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM17 3.2a4 4 0 0 1 0 7.6M21 21v-2a4 4 0 0 0-3-3.9"/></>,
+  repeat: <><path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></>,
+  quote: <><path d="M4 11h5v6H4zM4 11c0-3 1.5-5 4-6M14 11h5v6h-5zM14 11c0-3 1.5-5 4-6"/></>,
+  calendar: <><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M8 3v4M16 3v4M3.5 10h17"/></>,
+  megaphone: <><path d="M3 10v4a1 1 0 0 0 1 1h2l4 4V5L6 9H4a1 1 0 0 0-1 1ZM14 8.5a5 5 0 0 1 0 7M17 6a8.5 8.5 0 0 1 0 12"/></>,
+  rss: <><path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14"/><circle cx="6" cy="18" r="1.2"/></>,
+  flag: <><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></>,
+  slash: <><circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/></>,
+  'volume-x': <><path d="M11 5 6 9H3v6h3l5 4zM22 9l-6 6M16 9l6 6"/></>,
+  trash: <><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></>,
   wand: <><path d="m15 4 5 5M4 20 17 7M3 7l2 2m4-6 1 3m9 8 3 1m-6 4 1 3"/><path d="m14 3 1-2m6 9 2-1"/></>,
 }
 
@@ -82,3 +92,12 @@ export const Lock = makeIcon('lock')
 export const Upload = makeIcon('upload')
 export const Users = makeIcon('users')
 export const WandSparkles = makeIcon('wand')
+export const Repeat = makeIcon('repeat')
+export const Quote = makeIcon('quote')
+export const Calendar = makeIcon('calendar')
+export const Megaphone = makeIcon('megaphone')
+export const Rss = makeIcon('rss')
+export const Flag = makeIcon('flag')
+export const Slash = makeIcon('slash')
+export const VolumeX = makeIcon('volume-x')
+export const Trash = makeIcon('trash')

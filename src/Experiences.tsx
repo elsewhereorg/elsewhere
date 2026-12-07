@@ -1,11 +1,13 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import {
-  ArrowLeft, ArrowRight, ArrowUpRight, Bookmark, Check, ChevronRight, Globe2, Heart,
+  ArrowLeft, ArrowRight, ArrowUpRight, Bookmark, Check, ChevronRight, Globe2, Heart, Quote, Repeat,
   MessageCircle, MoreHorizontal, Plus, Search, Send, Users,
 } from './components/icons'
 import { ElsewhereMark } from './components/ElsewhereMark'
 import { MarkdownPreview, PostBody } from './components/Markdown'
 import { PostOwnerMenu } from './components/PostOwnerMenu'
+import { QuotedPost } from './components/Reposts'
+import { isUnavailable, type SharedPost } from './lib/reposts'
 import { confirmDialog } from './lib/confirm'
 import { SandboxedHtml } from './components/SandboxedHtml'
 import { scopeCss } from './lib/customCss'
@@ -342,7 +344,7 @@ export function WorldsPage({ userId }: { userId: number | null }) {
     finally { setBusySlug(null) }
   }
   const createWorld = async (event: React.FormEvent) => { event.preventDefault(); if (!newWorld.name.trim() || creating) return; setCreating(true); setJoinError(''); try { await apiRequest('/worlds/', { method: 'POST', body: JSON.stringify(newWorld) }); setNewWorld({ name: '', description: '', category: 'General', visibility: 'public' }); setShowCreate(false); retry() } catch { setJoinError('World could not be created. Check your account permissions and try again.') } finally { setCreating(false) } }
-  return <div className="page-content experience-page worlds-page"><PageIntro title="Worlds" accent="" action={userId !== null ? <PrimaryButton onClick={() => setShowCreate(value => !value)}><Plus size={15}/> Create a World</PrimaryButton> : undefined}/>{showCreate && <form className="account-form creation-form" onSubmit={event => void createWorld(event)}><label>World name<input maxLength={100} required value={newWorld.name} onChange={event => setNewWorld(current => ({ ...current, name: event.target.value }))}/></label><label>Description<textarea rows={3} value={newWorld.description} onChange={event => setNewWorld(current => ({ ...current, description: event.target.value }))}/></label><label>Category<input maxLength={60} value={newWorld.category} onChange={event => setNewWorld(current => ({ ...current, category: event.target.value }))}/></label><label>Visibility<select value={newWorld.visibility} onChange={event => setNewWorld(current => ({ ...current, visibility: event.target.value }))}><option value="public">Public</option><option value="private">Private</option></select></label><div className="creation-actions"><button className="toolbar-link" type="button" onClick={() => setShowCreate(false)}>Cancel</button><PrimaryButton type="submit" disabled={creating}>{creating ? 'Creating…' : 'Create World'}</PrimaryButton></div></form>}<div className="directory-controls"><label className="inline-search"><Search size={15}/><input type="search" aria-label="Search Worlds" placeholder="Search worlds" value={query} onChange={e => setQuery(e.target.value)}/></label></div>{loading && <div className="empty-search" role="status">Loading Worlds…</div>}{error && <div className="empty-search" role="alert">{error}<button type="button" onClick={retry}>Retry</button></div>}{joinError && <p role="alert" className="form-error">{joinError}</p>}<div className="world-directory">{visible.map(w => <article className={`world-card${w.slug === focusSlug ? ' world-card-focused' : ''}`} id={`world-${w.slug}`} key={w.slug}><div className="world-card-body"><div className="world-card-kicker">{w.category}</div><h3>{w.name}</h3><p>{w.description}</p><div className="world-card-footer"><span><Users size={14}/>{w.member_count} {w.member_count === 1 ? 'member' : 'members'}</span>{userId === null ? <Link className="join-button" to="/login">Sign in to join</Link> : <button type="button" className="join-button" disabled={busySlug !== null} aria-busy={busySlug === w.slug} onClick={() => void toggleMembership(w)}>{busySlug === w.slug ? (w.is_member ? 'Leaving…' : 'Joining…') : w.is_member ? 'Leave world' : 'Join world'}</button>}</div></div></article>)}</div>{!loading && !error && visible.length === 0 && <div className="empty-search"><h3>No Worlds found</h3></div>}</div>
+  return <div className="page-content experience-page worlds-page"><PageIntro title="Worlds" accent="" action={userId !== null ? <PrimaryButton onClick={() => setShowCreate(value => !value)}><Plus size={15}/> Create a World</PrimaryButton> : undefined}/>{showCreate && <form className="account-form creation-form" onSubmit={event => void createWorld(event)}><label>World name<input maxLength={100} required value={newWorld.name} onChange={event => setNewWorld(current => ({ ...current, name: event.target.value }))}/></label><label>Description<textarea rows={3} value={newWorld.description} onChange={event => setNewWorld(current => ({ ...current, description: event.target.value }))}/></label><label>Category<input maxLength={60} value={newWorld.category} onChange={event => setNewWorld(current => ({ ...current, category: event.target.value }))}/></label><label>Visibility<select value={newWorld.visibility} onChange={event => setNewWorld(current => ({ ...current, visibility: event.target.value }))}><option value="public">Public</option><option value="private">Private</option></select></label><div className="creation-actions"><button className="toolbar-link" type="button" onClick={() => setShowCreate(false)}>Cancel</button><PrimaryButton type="submit" disabled={creating}>{creating ? 'Creating…' : 'Create World'}</PrimaryButton></div></form>}<div className="directory-controls"><label className="inline-search"><Search size={15}/><input type="search" aria-label="Search Worlds" placeholder="Search worlds" value={query} onChange={e => setQuery(e.target.value)}/></label></div>{loading && <div className="empty-search" role="status">Loading Worlds…</div>}{error && <div className="empty-search" role="alert">{error}<button type="button" onClick={retry}>Retry</button></div>}{joinError && <p role="alert" className="form-error">{joinError}</p>}<div className="world-directory">{visible.map(w => <article className={`world-card${w.slug === focusSlug ? ' world-card-focused' : ''}`} id={`world-${w.slug}`} key={w.slug}><div className="world-card-body"><div className="world-card-kicker">{w.category}</div><h3><Link className="world-card-link" to={`/worlds/${w.slug}`}>{w.name}</Link></h3><p>{w.description}</p><div className="world-card-footer"><span><Users size={14}/>{w.member_count} {w.member_count === 1 ? 'member' : 'members'}</span>{userId === null ? <Link className="join-button" to="/login">Sign in to join</Link> : <button type="button" className="join-button" disabled={busySlug !== null} aria-busy={busySlug === w.slug} onClick={() => void toggleMembership(w)}>{busySlug === w.slug ? (w.is_member ? 'Leaving…' : 'Joining…') : w.is_member ? 'Leave world' : 'Join world'}</button>}</div></div></article>)}</div>{!loading && !error && visible.length === 0 && <div className="empty-search"><h3>No Worlds found</h3></div>}</div>
 }
 
 export function DiscussionsPage({ authenticated, userId }: { authenticated: boolean; userId: number | null }) {
@@ -355,7 +357,12 @@ export function DiscussionsPage({ authenticated, userId }: { authenticated: bool
   const [showCreate, setShowCreate] = useState(false)
   const expanded = useExpanded()
   const worlds = useAPIList<{ id: number; name: string; owner: { id: number } }>('/worlds/')
-  const { items, loading, error, retry } = useAPIList<DiscussionItem>('/discussions/')
+  // World pages link here as /discussions?world=<id>&channel=<id>.
+  const [discussionParams] = useSearchParams()
+  const filter = new URLSearchParams()
+  for (const key of ['world', 'channel']) { const value = discussionParams.get(key); if (value && /^\d+$/.test(value)) filter.set(key, value) }
+  const filterQuery = filter.toString()
+  const { items, loading, error, retry } = useAPIList<DiscussionItem>(`/discussions/${filterQuery ? `?${filterQuery}` : ''}`)
   const rows = [...items].sort((a, b) => sort === 'Recent' ? new Date(b.created_at).getTime() - new Date(a.created_at).getTime() : b.reply_count - a.reply_count)
   const createDiscussion = async (event: React.FormEvent) => { event.preventDefault(); if (!title.trim() || !body.trim() || !worldId || creating) return; setCreating(true); setFormError(''); try { await apiRequest('/discussions/', { method: 'POST', body: JSON.stringify({ title, body, world: Number(worldId) }) }); setTitle(''); setBody(''); setShowCreate(false); retry() } catch { setFormError('Discussion could not be created. You need owner or moderator permissions in that World.') } finally { setCreating(false) } }
   const ownedWorlds = worlds.items.filter(world => world.owner.id === userId)
@@ -596,11 +603,7 @@ function ProfileView({ viewerId }: { viewerId: number | null }) {
   }
   return <div className={`public-studio-page studio-theme-${site.accent} profile-page`}><StudioSiteContent site={site} actions={actions} details={details}/></div>
 }
-type ConversationPost = {
-  id: number; body: string; visibility: 'public' | 'followers' | 'private'; reply_to: number | null
-  like_count: number; reply_count: number; liked: boolean; bookmarked: boolean; created_at: string
-  author: { id: number; handle: string; display_name: string; avatar: string | null }
-}
+type ConversationPost = SharedPost
 
 export function PostDetailPage({ authenticated, viewerId, onRequireAuth }: { authenticated: boolean; viewerId: number | null; onRequireAuth: () => void }) {
   const navigate = useNavigate()
@@ -629,6 +632,20 @@ export function PostDetailPage({ authenticated, viewerId, onRequireAuth }: { aut
     }).finally(() => { if (active) setLoadedPostId(postRequestKey) })
     return () => { active = false }
   }, [postId, authenticated, postRequestKey])
+
+  // A plain repost has no page of its own: show the original instead.
+  useEffect(() => {
+    if (post && !post.body && post.reposted_post && !isUnavailable(post.reposted_post)) navigate(`/posts/${post.reposted_post.id}`, { replace: true })
+  }, [post, navigate])
+
+  const toggleRepost = async () => {
+    if (!post) return
+    if (!authenticated) { onRequireAuth(); return }
+    try {
+      const result = await apiRequest<{ reposted: boolean; repost_count: number }>(`/posts/${post.id}/repost/`, { method: 'POST' })
+      setPostData(current => current ? { ...current, reposted: result.reposted, repost_count: result.repost_count } : current)
+    } catch (caught) { setOwnerNotice((caught as { message?: string }).message || 'The repost could not be saved.') }
+  }
 
   const toggleLike = async () => {
     if (!post) return
@@ -688,10 +705,11 @@ export function PostDetailPage({ authenticated, viewerId, onRequireAuth }: { aut
             onDelete={() => void deleteOwnPost()}
             onNotice={setOwnerNotice}/>}</header>
         {editing ? <form className="post-inline-editor post-detail-editor" onSubmit={event => { event.preventDefault(); if (!editBody.trim()) return; void updateOwnPost({ body: editBody.trim() }).then(saved => { if (saved) setEditing(false) }) }}><textarea aria-label="Edit post" autoFocus maxLength={5000} rows={4} value={editBody} onChange={event => setEditBody(event.target.value)}/><div><span>{editBody.length}/5000</span><button type="button" onClick={() => setEditing(false)}>Cancel</button><button type="submit" disabled={!editBody.trim() || ownerBusy}>{ownerBusy ? 'Saving…' : 'Save changes'}</button></div></form> : <PostBody className="post-detail-body" value={post.body}/>}
+        {post.repost_of !== null && <QuotedPost post={post.reposted_post}/>}
         {ownerNotice && <p className="post-owner-feedback" role="status">{ownerNotice}</p>}
         <time dateTime={post.created_at}>{new Date(post.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time>
-        <div className="post-detail-stats"><span><strong>{post.reply_count}</strong> replies</span><span><strong>{post.like_count}</strong> likes</span></div>
-        <div className="post-detail-actions"><button type="button" onClick={() => void toggleLike()} aria-pressed={post.liked} className={post.liked ? 'liked' : ''}><Heart size={17} fill={post.liked ? 'currentColor' : 'none'}/> Like</button><button type="button" onClick={() => void toggleBookmark()} aria-pressed={post.bookmarked}><Bookmark size={17} fill={post.bookmarked ? 'currentColor' : 'none'}/> {post.bookmarked ? 'Saved' : 'Save'}</button></div>
+        <div className="post-detail-stats"><span><strong>{post.reply_count}</strong> replies</span><span><strong>{post.repost_count}</strong> reposts</span><span><strong>{post.like_count}</strong> likes</span></div>
+        <div className="post-detail-actions"><button type="button" onClick={() => void toggleLike()} aria-pressed={post.liked} className={post.liked ? 'liked' : ''}><Heart size={17} fill={post.liked ? 'currentColor' : 'none'}/> Like</button>{post.visibility === 'public' && <><button type="button" onClick={() => void toggleRepost()} aria-pressed={post.reposted} className={post.reposted ? 'reposted' : ''}><Repeat size={17}/> {post.reposted ? 'Reposted' : 'Repost'}</button><button type="button" onClick={() => { if (!authenticated) { onRequireAuth(); return } navigate(`/?quote=${post.id}`) }}><Quote size={17}/> Quote</button></>}<button type="button" onClick={() => void toggleBookmark()} aria-pressed={post.bookmarked}><Bookmark size={17} fill={post.bookmarked ? 'currentColor' : 'none'}/> {post.bookmarked ? 'Saved' : 'Save'}</button></div>
       </article>
       <section className="post-replies-section"><div className="post-replies-heading"><h2>Replies</h2><span>{post.reply_count}</span></div>
         {authenticated ? <form className="post-reply-composer" onSubmit={event => void submitReply(event)}><textarea rows={3} maxLength={5000} value={reply} onChange={event => setReply(event.target.value)} placeholder="Write a reply…" aria-label="Write a reply"/><div><small>{reply.length}/5000</small><PrimaryButton type="submit" disabled={!reply.trim() || submitting}>{submitting ? 'Replying…' : 'Reply'}</PrimaryButton></div>{replyError && <p className="form-error" role="alert">{replyError}</p>}</form> : <button className="post-reply-signin" type="button" onClick={onRequireAuth}>Sign in to reply</button>}

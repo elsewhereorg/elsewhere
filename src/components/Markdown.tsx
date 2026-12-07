@@ -1,4 +1,23 @@
 import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+
+/* Same rule as the server: an @handle that is not glued to a word, an email address or a path. */
+const MENTION = /(?<![\w@/.])@([A-Za-z0-9_-]{1,30})/g
+
+function withMentions(text: string, key: number): ReactNode {
+  if (!text.includes('@')) return text
+  const out: ReactNode[] = []
+  let last = 0
+  for (const match of text.matchAll(MENTION)) {
+    const start = match.index ?? 0
+    if (start > last) out.push(text.slice(last, start))
+    out.push(<Link key={`${key}-${start}`} className="mention" to={`/profiles/${match[1].toLowerCase()}`}>@{match[1]}</Link>)
+    last = start + match[0].length
+  }
+  if (!out.length) return text
+  if (last < text.length) out.push(text.slice(last))
+  return <span key={key}>{out}</span>
+}
 
 /* --------------------------------------------------------------- markdown */
 
@@ -12,7 +31,7 @@ function renderInlineMarkdown(value: string, images = true): ReactNode[] {
     if (image) return <img key={index} className="st-inline-img" src={image[2]} alt={image[1]} loading="lazy"/>
     const link = part.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/)
     if (link) return <a key={index} href={link[2]} target="_blank" rel="noreferrer">{link[1]}</a>
-    return part
+    return withMentions(part, index)
   })
 }
 

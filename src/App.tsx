@@ -3,6 +3,8 @@ import { ArrowUpRight, Bell, Bookmark, Compass, Feather, Globe2, Hash, Heart, Ho
 import { ElsewhereMark } from './components/ElsewhereMark'
 import { PostBody } from './components/Markdown'
 import { PostOwnerMenu } from './components/PostOwnerMenu'
+import { QuotedPost, RepostButton, RepostedBy } from './components/Reposts'
+import { displayedPost, patchPosts, type SharedPost } from './lib/reposts'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useDismiss } from './lib/useDismiss'
 import { MomentsPage } from './Moments'
@@ -10,6 +12,7 @@ import { StoriesPage } from './Stories'
 import { AnswersPage, AppealPage, BlogsPage, ControlCenterPage, DiscussionsPage, ExplorePage, MessagesPage, NotFoundPage, PostDetailPage, ProfilePage, ProfilePageEditor, PublicStudioPagePage, PublicStudioSitePage, WelcomePage, WorldsPage } from './Experiences'
 import { PublicArticlePage, PublicBlogPage, StudioPage } from './Studio'
 import { DiscussionDetailPage, QuestionDetailPage } from './Threads'
+import { WorldPage } from './WorldPage'
 import { ProfileDesignerPage } from './ProfileDesigner'
 import { apiRequest, apiRequestAllPages, confirmPasswordReset, registerAccount, restoreSession, signIn, signOut as endSession, verifyEmail, type APIError, type CurrentUser } from './lib/api'
 import './App.css'
@@ -28,17 +31,7 @@ const navigation = [
   { label: 'Studio', path: '/studio', icon: Layers3 },
 ]
 
-type FeedPost = {
-  id: number
-  body: string
-  visibility: 'public' | 'followers' | 'private'
-  like_count: number
-  liked: boolean
-  bookmarked: boolean
-  reply_count: number
-  created_at: string
-  author: { id: number; handle: string; display_name: string; avatar: string | null }
-}
+type FeedPost = SharedPost
 type Paginated<T> = { count: number; next: string | null; previous: string | null; results: T[] }
 type NotificationItem = { id: number; kind: string; message: string; actor: { handle: string; display_name: string } | null; target_type: string; target_id: string; read_at: string | null; created_at: string }
 
@@ -67,6 +60,7 @@ function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [feedMode, setFeedMode] = useState<'for-you' | 'following'>('for-you')
+  const [quoteTarget, setQuoteTarget] = useState<FeedPost | null>(null)
   useDismiss(notificationsOpen, () => setNotificationsOpen(false), [notificationButtonRef, notificationPopoverRef])
   useEffect(() => {
     const focusSearch = (event: KeyboardEvent) => {
@@ -172,8 +166,9 @@ function App() {
     setSubmitting(true)
     setActionError('')
     try {
-      await apiRequest<FeedPost>('/posts/', { method: 'POST', body: JSON.stringify({ body: draft.trim(), visibility: 'public' }) })
+      await apiRequest<FeedPost>('/posts/', { method: 'POST', body: JSON.stringify({ body: draft.trim(), visibility: 'public', ...(quoteTarget ? { repost_of: quoteTarget.id } : {}) }) })
       setDraft('')
+      setQuoteTarget(null)
       setComposerOpen(false)
       await loadPosts()
     } catch (error) {
@@ -188,27 +183,64 @@ function App() {
     try {
       if (action === 'like') {
         const result = await apiRequest<{ liked: boolean; like_count: number }>(`/posts/${post.id}/like/`, { method: 'POST' })
-        setPosts(items => items.map(item => item.id === post.id ? { ...item, liked: result.liked, like_count: result.like_count } : item))
+        setPosts(items => patchPosts(items, post.id, { liked: result.liked, like_count: result.like_count }))
       } else if (post.bookmarked) {
         await apiRequest<void>(`/posts/${post.id}/unbookmark/`, { method: 'DELETE' })
-        setPosts(items => items.map(item => item.id === post.id ? { ...item, bookmarked: false } : item))
+        setPosts(items => patchPosts(items, post.id, { bookmarked: false }))
       } else {
         await apiRequest(`/posts/${post.id}/bookmark/`, { method: 'POST' })
-        setPosts(items => items.map(item => item.id === post.id ? { ...item, bookmarked: true } : item))
+        setPosts(items => patchPosts(items, post.id, { bookmarked: true }))
       }
     } catch {
       setActionError('That action could not be saved. Please try again.')
     }
   }
 
+  const repostPost = async (post: FeedPost) => {
+    if (!currentUser) { navigate('/login'); return }
+    try {
+      const result = await apiRequest<{ id: number; reposted: boolean; repost_count: number }>(`/posts/${post.id}/repost/`, { method: 'POST' })
+      setPosts(items => {
+        const patched = patchPosts(items, result.id, { reposted: result.reposted, repost_count: result.repost_count })
+        // Undoing a repost removes your own repost card from the feed.
+        return result.reposted ? patched : patched.filter(item => !(item.author.id === currentUser.id && !item.body && item.repost_of === result.id))
+      })
+    } catch (error) {
+      setActionError((error as APIError).message || 'The repost could not be saved.')
+    }
+  }
+
+  // Other pages start a quote with /?quote=<id>; load that post into the composer.
+  useEffect(() => {
+    const quoteId = new URLSearchParams(location.search).get('quote')
+    if (location.pathname !== '/' || !quoteId || !currentUser) return
+    let active = true
+    apiRequest<FeedPost>(`/posts/${encodeURIComponent(quoteId)}/`).then(post => {
+      if (!active) return
+      setQuoteTarget(post)
+      setComposerOpen(true)
+      navigate('/', { replace: true })
+    }).catch(() => { if (active) setActionError('That post can no longer be quoted.') })
+    return () => { active = false }
+  }, [location.pathname, location.search, currentUser, navigate])
+
+  const quotePost = (post: FeedPost) => {
+    if (!currentUser) { navigate('/login'); return }
+    setQuoteTarget(post)
+    setComposerOpen(true)
+    if (location.pathname !== '/') navigate('/')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
   const updatePost = async (post: FeedPost, changes: { body?: string; visibility?: FeedPost['visibility'] }) => {
     const updated = await apiRequest<FeedPost>(`/posts/${post.id}/`, { method: 'PATCH', body: JSON.stringify(changes) })
-    setPosts(items => items.map(item => item.id === post.id ? { ...item, ...updated } : item))
+    setPosts(items => patchPosts(items, post.id, updated))
   }
 
   const deletePost = async (post: FeedPost) => {
     await apiRequest<void>(`/posts/${post.id}/`, { method: 'DELETE' })
-    setPosts(items => items.filter(item => item.id !== post.id))
+    // Plain reposts of a deleted post go with it; quotes stay and show the original as unavailable.
+    setPosts(items => items.filter(item => item.id !== post.id && !(item.repost_of === post.id && !item.body)).map(item => item.repost_of === post.id ? { ...item, reposted_post: { id: post.id, unavailable: true as const } } : item))
   }
 
   const handleSignIn = async (email: string, password: string) => {
@@ -244,18 +276,19 @@ function App() {
         {mobileMenuOpen && <><button className="mobile-menu-backdrop" type="button" aria-label="Close navigation menu" onClick={() => setMobileMenuOpen(false)}/><aside className="mobile-menu-panel" aria-label="Mobile menu"><div className="mobile-menu-heading"><strong>Navigation</strong><button className="icon-button" type="button" aria-label="Close menu" onClick={() => setMobileMenuOpen(false)}><X size={18}/></button></div><nav>{navigation.map(({ label, path, icon: Icon }) => <NavLink key={path} to={path} end={path === '/'} onClick={() => setMobileMenuOpen(false)} className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}><Icon size={18}/><span>{label}</span></NavLink>)}</nav><div className="mobile-menu-footer">{currentUser?.is_staff && <Link className="rail-action" to="/admin" onClick={() => setMobileMenuOpen(false)}><Shield size={16}/>Control Center</Link>}<button className="rail-action" type="button" onClick={toggleTheme}>{theme === 'light' ? <Moon size={17}/> : <Sun size={17}/>} {theme === 'light' ? 'Dark appearance' : 'Light appearance'}</button>{!currentUser && <button className="rail-action" type="button" onClick={() => updateAnonymousAnimations(!anonymousAnimations)}>{anonymousAnimations ? 'Disable animations' : 'Enable animations'}</button>}{currentUser ? <Link className="rail-action" to="/settings/account" onClick={() => setMobileMenuOpen(false)}>Account settings</Link> : <button className="rail-action" type="button" onClick={() => { setMobileMenuOpen(false); navigate('/login') }}>Sign in</button>}</div></aside></>}
         <nav className="mobile-nav" aria-label="Mobile navigation">{navigation.filter(item => item.path !== '/stories').slice(0, 5).map(({ label, path, icon: Icon }) => <NavLink key={path} to={path} end={path === '/'} aria-label={label} className={({ isActive }) => isActive ? 'mobile-nav-link active' : 'mobile-nav-link'}><Icon size={19} /></NavLink>)}</nav>
         <Routes>
-          <Route path="/" element={<HomePage posts={posts.filter(post => `${post.author.handle} ${post.author.display_name} ${post.body}`.toLowerCase().includes(query.toLowerCase()))} loading={loading} error={feedError} feedMode={feedMode} currentHandle={currentUser?.handle ?? ''} currentUserId={currentUser?.id ?? null} composerOpen={composerOpen} draft={draft} submitting={submitting} actionError={actionError} onDraftChange={setDraft} onPublish={() => void publishDraft()} onCloseCompose={() => { setComposerOpen(false); setActionError('') }} onSearch={setQuery} onFeedModeChange={mode => { if (mode === 'following' && !currentUser) { navigate('/login'); return } setFeedMode(mode) }} onRetry={() => void loadPosts()} onLike={post => void togglePostAction(post, 'like')} onBookmark={post => void togglePostAction(post, 'bookmark')} onUpdatePost={updatePost} onDeletePost={deletePost} onCompose={() => currentUser ? setComposerOpen(true) : navigate('/login')} />} />
+          <Route path="/" element={<HomePage posts={posts.filter(post => `${post.author.handle} ${post.author.display_name} ${post.body}`.toLowerCase().includes(query.toLowerCase()))} loading={loading} error={feedError} feedMode={feedMode} currentHandle={currentUser?.handle ?? ''} currentUserId={currentUser?.id ?? null} composerOpen={composerOpen} draft={draft} submitting={submitting} actionError={actionError} onDraftChange={setDraft} onPublish={() => void publishDraft()} onCloseCompose={() => { setQuoteTarget(null);  setComposerOpen(false); setActionError('') }} onSearch={setQuery} onFeedModeChange={mode => { if (mode === 'following' && !currentUser) { navigate('/login'); return } setFeedMode(mode) }} onRetry={() => void loadPosts()} onLike={post => void togglePostAction(post, 'like')} onBookmark={post => void togglePostAction(post, 'bookmark')} onUpdatePost={updatePost} onDeletePost={deletePost} onCompose={() => currentUser ? setComposerOpen(true) : navigate('/login')}  onRepost={post => { void repostPost(post) }} onQuote={quotePost} quoteTarget={quoteTarget} onClearQuote={() => setQuoteTarget(null)}/>} />
           <Route path="/moments" element={<MomentsPage authenticated={!!currentUser} viewer={currentUser} />} />
           <Route path="/stories" element={<StoriesPage authenticated={!!currentUser} viewer={currentUser} />} />
           <Route path="/messages" element={<MessagesPage authenticated={!!currentUser} currentUserId={currentUser?.id ?? null} />} />
           <Route path="/worlds" element={<WorldsPage userId={currentUser?.id ?? null} />} />
+          <Route path="/worlds/:slug" element={<WorldPage userId={currentUser?.id ?? null}/>} />
           <Route path="/discussions" element={<DiscussionsPage authenticated={!!currentUser} userId={currentUser?.id ?? null} />} />
           <Route path="/discussions/:id" element={<DiscussionDetailPage authenticated={!!currentUser} />} />
           <Route path="/answers" element={<AnswersPage authenticated={!!currentUser} userId={currentUser?.id ?? null} />} />
           <Route path="/answers/:id" element={<QuestionDetailPage authenticated={!!currentUser} userId={currentUser?.id ?? null} />} />
           <Route path="/blogs" element={<BlogsPage authenticated={!!currentUser} />} />
           <Route path="/blogs/:handle/:slug" element={<PublicBlogPage />} />
-          <Route path="/blogs/:handle/:slug/:article" element={<PublicArticlePage />} />
+          <Route path="/blogs/:handle/:slug/:article" element={<PublicArticlePage viewer={currentUser}/>} />
           <Route path="/explore" element={<ExplorePage />} />
           <Route path="/profiles/:handle" element={<ProfilePage viewerId={currentUser?.id ?? null} />} />
           <Route path="/studio/pages/:handle/:slug" element={<PublicStudioPagePage/>} />
@@ -291,7 +324,7 @@ function SignUpPage() {
   return <AuthLayout><header className="experience-intro compact-page-heading"><h1>Create your account</h1></header>{success ? <div className="signup-success"><h2>{verificationRequired ? 'Check your email' : 'Your account is ready'}</h2><p>{verificationRequired ? 'Your account has been created. Follow the verification link we sent you before signing in.' : 'Your Elsewhere account has been created. You can sign in now.'}</p><button className="toolbar-link" type="button" onClick={() => navigate('/login')}>Continue to sign in</button></div> : <form className="account-form creation-form" onSubmit={event => void submit(event)}><p>Make a place for yourself on this instance.</p><label>Email address<input type="email" autoComplete="email" required value={form.email} onChange={event => setForm(current => ({ ...current, email: event.target.value }))}/></label><label>Username<input autoComplete="username" required value={form.username} onChange={event => setForm(current => ({ ...current, username: event.target.value }))}/></label><label>Handle<input autoComplete="nickname" required maxLength={30} pattern="[A-Za-z0-9_-]+" value={form.handle} onChange={event => setForm(current => ({ ...current, handle: event.target.value }))}/><small>Letters, numbers, underscores and hyphens.</small></label><label>Display name<input maxLength={80} value={form.display_name} onChange={event => setForm(current => ({ ...current, display_name: event.target.value }))}/></label><label>Password<input type="password" autoComplete="new-password" minLength={10} required value={form.password} onChange={event => setForm(current => ({ ...current, password: event.target.value }))}/><small>At least 10 characters; server password rules also apply.</small></label>{error && <p className="form-error" role="alert">{error}</p>}<button className="write-button" type="submit" disabled={busy}>{busy ? 'Creating account…' : 'Create account'}</button><p>Already have an account? <Link to="/login">Sign in.</Link></p></form>}</AuthLayout>
 }
 
-function HomePage({ posts, loading, error, feedMode, currentHandle, currentUserId, composerOpen, draft, submitting, actionError, onDraftChange, onPublish, onCloseCompose, onSearch, onFeedModeChange, onRetry, onLike, onBookmark, onUpdatePost, onDeletePost, onCompose }: { posts: FeedPost[]; loading: boolean; error: string; feedMode: 'for-you' | 'following'; currentHandle: string; currentUserId: number | null; composerOpen: boolean; draft: string; submitting: boolean; actionError: string; onDraftChange: (draft: string) => void; onPublish: () => void; onCloseCompose: () => void; onSearch: (query: string) => void; onFeedModeChange: (mode: 'for-you' | 'following') => void; onRetry: () => void; onLike: (post: FeedPost) => void; onBookmark: (post: FeedPost) => void; onUpdatePost: (post: FeedPost, changes: { body?: string; visibility?: FeedPost['visibility'] }) => Promise<void>; onDeletePost: (post: FeedPost) => Promise<void>; onCompose: () => void }) {
+function HomePage({ posts, loading, error, feedMode, currentHandle, currentUserId, composerOpen, draft, submitting, actionError, onDraftChange, onPublish, onCloseCompose, onSearch, onFeedModeChange, onRetry, onLike, onBookmark, onUpdatePost, onDeletePost, onCompose, onRepost, onQuote, quoteTarget, onClearQuote }: { posts: FeedPost[]; loading: boolean; error: string; feedMode: 'for-you' | 'following'; currentHandle: string; currentUserId: number | null; composerOpen: boolean; draft: string; submitting: boolean; actionError: string; onDraftChange: (draft: string) => void; onPublish: () => void; onCloseCompose: () => void; onSearch: (query: string) => void; onFeedModeChange: (mode: 'for-you' | 'following') => void; onRetry: () => void; onLike: (post: FeedPost) => void; onBookmark: (post: FeedPost) => void; onUpdatePost: (post: FeedPost, changes: { body?: string; visibility?: FeedPost['visibility'] }) => Promise<void>; onDeletePost: (post: FeedPost) => Promise<void>; onCompose: () => void; onRepost: (post: FeedPost) => void; onQuote: (post: FeedPost) => void; quoteTarget: FeedPost | null; onClearQuote: () => void }) {
   const navigate = useNavigate()
   const [openPostMenu, setOpenPostMenu] = useState<number | null>(null)
   const [editingPost, setEditingPost] = useState<number | null>(null)
@@ -323,21 +356,21 @@ function HomePage({ posts, loading, error, feedMode, currentHandle, currentUserI
         <button type="button" role="tab" aria-selected={feedMode === 'for-you'} className={feedMode === 'for-you' ? 'selected' : ''} onClick={() => onFeedModeChange('for-you')}>For you</button>
         <button type="button" role="tab" aria-selected={feedMode === 'following'} className={feedMode === 'following' ? 'selected' : ''} onClick={() => onFeedModeChange('following')}>Following</button>
       </div>
-      {composerOpen ? <form className="home-composer" onSubmit={event => { event.preventDefault(); onPublish() }}><span className="home-composer-avatar">{currentHandle.slice(0, 1).toUpperCase() || 'Y'}</span><div className="home-composer-fields"><textarea autoFocus aria-label="Write a post" rows={3} maxLength={5000} value={draft} onChange={event => onDraftChange(event.target.value)} placeholder="What’s happening?"/><div className="home-composer-footer"><span>Public post <span aria-hidden="true">·</span> Markdown supported <span aria-hidden="true">·</span> {draft.length}/5000</span><div><button type="button" className="home-composer-cancel" onClick={onCloseCompose}>Cancel</button><button type="submit" className="home-publish-button" disabled={!draft.trim() || submitting}>{submitting ? 'Publishing…' : 'Publish'}</button></div></div>{actionError && <p className="form-error" role="alert">{actionError}</p>}</div></form> : <button className="quick-compose" type="button" onClick={onCompose}><span className="avatar avatar-you">{currentHandle.slice(0, 1).toUpperCase() || '+'}</span><span>What’s happening?</span><span className="compose-plus"><Plus size={17}/></span></button>}
+      {composerOpen ? <form className="home-composer" onSubmit={event => { event.preventDefault(); onPublish() }}><span className="home-composer-avatar">{currentHandle.slice(0, 1).toUpperCase() || 'Y'}</span><div className="home-composer-fields"><textarea autoFocus aria-label="Write a post" rows={3} maxLength={5000} value={draft} onChange={event => onDraftChange(event.target.value)} placeholder={quoteTarget ? 'Add your comment…' : 'What’s happening?'}/>{quoteTarget && <div className="composer-quote"><QuotedPost post={quoteTarget} linked={false}/><button type="button" className="composer-quote-remove" onClick={onClearQuote} aria-label="Remove quoted post">Remove</button></div>}<div className="home-composer-footer"><span>{quoteTarget ? 'Quote post' : 'Public post'} <span aria-hidden="true">·</span> Markdown supported <span aria-hidden="true">·</span> {draft.length}/5000</span><div><button type="button" className="home-composer-cancel" onClick={onCloseCompose}>Cancel</button><button type="submit" className="home-publish-button" disabled={!draft.trim() || submitting}>{submitting ? 'Publishing…' : 'Publish'}</button></div></div>{actionError && <p className="form-error" role="alert">{actionError}</p>}</div></form> : <button className="quick-compose" type="button" onClick={onCompose}><span className="avatar avatar-you">{currentHandle.slice(0, 1).toUpperCase() || '+'}</span><span>What’s happening?</span><span className="compose-plus"><Plus size={17}/></span></button>}
       {loading && <div className="feed-state" role="status">Loading posts…</div>}
       {error && <div className="feed-state feed-error" role="alert">{error}<button type="button" onClick={onRetry}>Retry</button></div>}
       {!loading && !error && posts.length === 0 && <div className="feed-state"><h2>{feedMode === 'following' ? 'Your timeline is quiet' : 'No posts yet'}</h2><p>{feedMode === 'following' ? 'Follow people to see their posts here.' : 'Public posts from this instance will appear here.'}</p><Link to="/explore">Find people and Pages <ArrowUpRight size={14}/></Link></div>}
-      <div className="feed-list">{posts.map(post => <article className={openPostMenu === post.id ? 'post-card menu-open' : 'post-card'} key={post.id} tabIndex={0} aria-label={`Open post by ${post.author.display_name || post.author.handle}`} onClick={() => navigate(`/posts/${post.id}`)} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); navigate(`/posts/${post.id}`) } }}>
-        <div className="post-header"><Link className="post-avatar-link" to={`/profiles/${post.author.handle}`} onClick={event => event.stopPropagation()}>{post.author.avatar ? <img className="avatar" src={post.author.avatar} alt=""/> : <span className="avatar avatar-sky">{(post.author.display_name || post.author.handle).slice(0,1).toUpperCase()}</span>}</Link><div className="post-author"><Link to={`/profiles/${post.author.handle}`} onClick={event => event.stopPropagation()}><strong>{post.author.display_name || post.author.handle}</strong></Link><span>@{post.author.handle} · <time dateTime={post.created_at}>{new Date(post.created_at).toLocaleString()}</time></span></div>{post.author.id === currentUserId && <PostOwnerMenu postId={post.id} visibility={post.visibility} busy={postActionBusy === post.id} open={openPostMenu === post.id}
+      <div className="feed-list">{posts.map(entry => { const { shown: post, repostedBy } = displayedPost(entry); return <article className={openPostMenu === post.id ? 'post-card menu-open' : 'post-card'} key={entry.id} tabIndex={0} aria-label={`Open post by ${post.author.display_name || post.author.handle}`} onClick={() => navigate(`/posts/${post.id}`)} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); navigate(`/posts/${post.id}`) } }}>
+        {repostedBy && <RepostedBy author={repostedBy}/>}<div className="post-header"><Link className="post-avatar-link" to={`/profiles/${post.author.handle}`} onClick={event => event.stopPropagation()}>{post.author.avatar ? <img className="avatar" src={post.author.avatar} alt=""/> : <span className="avatar avatar-sky">{(post.author.display_name || post.author.handle).slice(0,1).toUpperCase()}</span>}</Link><div className="post-author"><Link to={`/profiles/${post.author.handle}`} onClick={event => event.stopPropagation()}><strong>{post.author.display_name || post.author.handle}</strong></Link><span>@{post.author.handle} · <time dateTime={post.created_at}>{new Date(post.created_at).toLocaleString()}</time></span></div>{post.author.id === currentUserId && <PostOwnerMenu postId={post.id} visibility={post.visibility} busy={postActionBusy === post.id} open={openPostMenu === post.id}
           onOpenChange={open => { setOpenPostMenu(open ? post.id : null); if (open) setPostActionError('', post.id) }}
           onEdit={() => { setEditingPost(post.id); setEditBody(post.body); setPostActionError('', post.id) }}
           onVisibility={visibility => { setPostActionBusy(post.id); setPostActionError('', post.id); void onUpdatePost(post, { visibility }).catch(() => setPostActionError('Visibility could not be updated.', post.id)).finally(() => setPostActionBusy(null)) }}
           onDelete={() => { setPostActionBusy(post.id); void onDeletePost(post).catch(() => setPostActionError('The post could not be deleted.', post.id)).finally(() => setPostActionBusy(null)) }}
           onNotice={message => setPostActionError(message, post.id)}/>}</div>
-        {editingPost === post.id ? <form className="post-inline-editor" onClick={event => event.stopPropagation()} onSubmit={event => { event.preventDefault(); if (!editBody.trim()) return; setPostActionBusy(post.id); setPostActionError('', post.id); void onUpdatePost(post, { body: editBody.trim() }).then(() => setEditingPost(null)).catch(() => setPostActionError('The post could not be saved.', post.id)).finally(() => setPostActionBusy(null)) }}><textarea aria-label="Edit post" maxLength={5000} rows={4} value={editBody} onChange={event => setEditBody(event.target.value)}/><div><span>{editBody.length}/5000</span><button type="button" onClick={() => setEditingPost(null)}>Cancel</button><button type="submit" disabled={!editBody.trim() || postActionBusy === post.id}>{postActionBusy === post.id ? 'Saving…' : 'Save changes'}</button></div></form> : <div className="post-content-link" onClick={event => { if ((event.target as HTMLElement).closest('a')) event.stopPropagation() }}><PostBody className="post-body" value={post.body}/></div>}
-        <div className="post-actions"><Link className="post-action reply-action" to={`/posts/${post.id}`} onClick={event => event.stopPropagation()} aria-label={`${post.reply_count} replies`}><MessageCircle size={17}/><span>{post.reply_count}</span></Link><button type="button" className={post.liked ? 'post-action liked' : 'post-action'} onClick={event => { event.stopPropagation(); onLike(post) }} aria-pressed={post.liked}><Heart size={17} fill={post.liked ? 'currentColor' : 'none'}/><span>{post.like_count}</span></button><button type="button" className={post.bookmarked ? 'post-action saved save-action' : 'post-action save-action'} onClick={event => { event.stopPropagation(); onBookmark(post) }} aria-pressed={post.bookmarked} aria-label={post.bookmarked ? 'Remove bookmark' : 'Bookmark post'}><Bookmark size={17} fill={post.bookmarked ? 'currentColor' : 'none'}/></button></div>
+        {editingPost === post.id ? <form className="post-inline-editor" onClick={event => event.stopPropagation()} onSubmit={event => { event.preventDefault(); if (!editBody.trim()) return; setPostActionBusy(post.id); setPostActionError('', post.id); void onUpdatePost(post, { body: editBody.trim() }).then(() => setEditingPost(null)).catch(() => setPostActionError('The post could not be saved.', post.id)).finally(() => setPostActionBusy(null)) }}><textarea aria-label="Edit post" maxLength={5000} rows={4} value={editBody} onChange={event => setEditBody(event.target.value)}/><div><span>{editBody.length}/5000</span><button type="button" onClick={() => setEditingPost(null)}>Cancel</button><button type="submit" disabled={!editBody.trim() || postActionBusy === post.id}>{postActionBusy === post.id ? 'Saving…' : 'Save changes'}</button></div></form> : <div className="post-content-link" onClick={event => { if ((event.target as HTMLElement).closest('a')) event.stopPropagation() }}><PostBody className="post-body" value={post.body}/>{post.repost_of !== null && <QuotedPost post={post.reposted_post}/>}</div>}
+        <div className="post-actions"><Link className="post-action reply-action" to={`/posts/${post.id}`} onClick={event => event.stopPropagation()} aria-label={`${post.reply_count} replies`}><MessageCircle size={17}/><span>{post.reply_count}</span></Link><button type="button" className={post.liked ? 'post-action liked' : 'post-action'} onClick={event => { event.stopPropagation(); onLike(post) }} aria-pressed={post.liked}><Heart size={17} fill={post.liked ? 'currentColor' : 'none'}/><span>{post.like_count}</span></button><RepostButton post={post} onRepost={onRepost} onQuote={onQuote}/><button type="button" className={post.bookmarked ? 'post-action saved save-action' : 'post-action save-action'} onClick={event => { event.stopPropagation(); onBookmark(post) }} aria-pressed={post.bookmarked} aria-label={post.bookmarked ? 'Remove bookmark' : 'Bookmark post'}><Bookmark size={17} fill={post.bookmarked ? 'currentColor' : 'none'}/></button></div>
         {postFeedback.id === post.id && postFeedback.message && <p className="post-owner-feedback" role="status" onClick={event => event.stopPropagation()}>{postFeedback.message}</p>}
-      </article>)}</div>
+      </article> })}</div>
     </section>
     <aside className="home-context-column" aria-label="Discover on Elsewhere">
       <section className="home-context-section"><div className="home-context-heading"><h2>People to follow</h2><Link to="/explore" aria-label="Explore people"><ArrowUpRight size={15}/></Link></div>{people.length ? people.map(person => <div className="home-person-row" key={person.handle}><Link to={`/profiles/${person.handle}`} className="home-person-avatar">{person.avatar ? <img src={person.avatar} alt=""/> : (person.display_name || person.handle).slice(0,1).toUpperCase()}</Link><Link to={`/profiles/${person.handle}`} className="home-person-copy"><strong>{person.display_name || `@${person.handle}`}</strong><small>@{person.handle}</small></Link></div>) : <p className="home-context-empty">Profiles will appear here as people join.</p>}</section>

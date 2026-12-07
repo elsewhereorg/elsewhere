@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { MarkdownPreview } from './components/Markdown'
+import { ArticleComments } from './components/ArticleComments'
 import { SandboxedHtml } from './components/SandboxedHtml'
 import { scopeCss } from './lib/customCss'
 import { apiRequest, type CurrentUser } from './lib/api'
-import { ArrowLeft, ArrowUpRight, ChevronRight, Compass, Feather, Globe2, Hash, Home, Image as ImageIcon, Layers3, MessageCircle, MessageSquareText, Moon, Plus, Search, Sun, Upload, WandSparkles, X } from './components/icons'
+import { ArrowLeft, ArrowUpRight, Rss, ChevronRight, Compass, Feather, Globe2, Hash, Home, Image as ImageIcon, Layers3, MessageCircle, MessageSquareText, Moon, Plus, Search, Sun, Upload, WandSparkles, X } from './components/icons'
 import { StoryCanvas } from './components/StoryCanvas'
 import { STORY_FILTERS, STORY_FONTS, clampSize, layerSizeRange, normalizeRotation, type StoryDesign, type StoryFilter, type StoryFont, type StoryLayer } from './lib/story'
 import { ElsewhereMark } from './components/ElsewhereMark'
@@ -17,7 +18,7 @@ import './publicblog.css'
 type Page<T> = { count: number; results: T[] }
 type Kind = 'profile' | 'page' | 'blog' | 'article' | 'post' | 'moment' | 'story' | 'world' | 'discussion' | 'answer' | 'media'
 type Visibility = 'public' | 'followers' | 'private'
-type Article = { id: number; blog: number | null; title: string; slug: string; excerpt: string; body: string; cover: string | null; tags: string[]; custom_css: string; custom_html: string; status: 'draft' | 'scheduled' | 'published'; scheduled_at: string | null; published_at: string | null; updated_at: string }
+type Article = { id: number; blog: number | null; title: string; slug: string; excerpt: string; body: string; cover: string | null; tags: string[]; custom_css: string; custom_html: string; status: 'draft' | 'scheduled' | 'published'; scheduled_at: string | null; published_at: string | null; updated_at: string; author?: { id: number }; comments_enabled?: boolean; comment_count?: number }
 type Post = { id: number; body: string; visibility: Visibility; created_at: string; updated_at: string }
 type Moment = { id: number; kind: 'post' | 'story'; story?: StoryDesign; like_count?: number; comment_count?: number; view_count?: number | null; caption: string; media: string; media_type: 'image' | 'video'; alt_text: string; visibility: Visibility; created_at: string; expires_at: string | null }
 type World = { id: number; name: string; slug: string; description: string; category: string; rules: string; accent: string; cover: string | null; visibility: 'public' | 'unlisted' | 'private'; member_count: number; created_at: string }
@@ -379,6 +380,7 @@ function ArticleEditor({ item, blogs, defaultBlog, onSaved, onCreated, onDeleted
   const [customCss, setCustomCss] = useState(item?.custom_css ?? '')
   const [customHtml, setCustomHtml] = useState(item?.custom_html ?? '')
   const [tags, setTags] = useState(item?.tags.join(', ') ?? '')
+  const [commentsEnabled, setCommentsEnabled] = useState(item?.comments_enabled ?? true)
   const [status, setStatus] = useState<Article['status']>(item?.status ?? 'draft')
   const [scheduledAt, setScheduledAt] = useState(item?.scheduled_at ? item.scheduled_at.slice(0, 16) : '')
   const [cover, setCover] = useState<string | null>(item?.cover ?? null)
@@ -390,11 +392,11 @@ function ArticleEditor({ item, blogs, defaultBlog, onSaved, onCreated, onDeleted
   const images = useInlineImages(bodyRef, text, setText)
   const pickCover = (file: File) => { coverFile.current = file; setCover(URL.createObjectURL(file)); setCoverStamp(stamp => stamp + 1) }
   const valid = Boolean(title.trim() && text.trim())
-  const draft = { blog, title, excerpt, text, tags, coverStamp, customCss, customHtml }
+  const draft = { blog, title, excerpt, text, tags, coverStamp, customCss, customHtml, commentsEnabled }
 
   const auto = useAutosave(draft, async value => {
     const file = coverFile.current
-    const values = { blog: value.blog, title: value.title.trim(), excerpt: value.excerpt, body: value.text, tags: parseTags(value.tags), custom_css: value.customCss, custom_html: value.customHtml }
+    const values = { blog: value.blog, title: value.title.trim(), excerpt: value.excerpt, body: value.text, tags: parseTags(value.tags), custom_css: value.customCss, custom_html: value.customHtml, comments_enabled: value.commentsEnabled }
     const wasNew = !server.current
     const saved = await apiRequest<Article>(server.current ? `/blogs/${server.current.slug}/` : '/blogs/', { method: server.current ? 'PATCH' : 'POST', body: body(values, file && { field: 'cover', file }) })
     if (coverFile.current === file) coverFile.current = null
@@ -426,6 +428,7 @@ function ArticleEditor({ item, blogs, defaultBlog, onSaved, onCreated, onDeleted
         <Row label="Blog"><select value={blog ?? ''} onChange={event => setBlog(event.target.value ? Number(event.target.value) : null)}><option value="">Choose a blog</option>{blogs.map(entry => <option key={entry.id} value={entry.id}>{entry.title}</option>)}</select></Row>
         {blogs.length === 0 && <p className="st-hint">You need a blog to publish. Create one from the Blogs layer.</p>}
         <Row label="Tags"><input value={tags} placeholder="design, notes" onChange={event => setTags(event.target.value)}/></Row>
+        <Row label="Comments"><label className="st-check"><input type="checkbox" checked={commentsEnabled} onChange={event => setCommentsEnabled(event.target.checked)}/> Allow readers to comment</label></Row>
         <Row label="Cover" stack>{cover && <img className="st-thumb" src={cover} alt="Article cover"/>}<FilePick label={cover ? 'Replace cover' : 'Add cover'} accept="image/jpeg,image/png,image/webp" onPick={file => { coverFile.current = file; setCover(URL.createObjectURL(file)); setCoverStamp(stamp => stamp + 1) }}/></Row>
       </Group>
       <Group title="Publishing">
@@ -1294,9 +1297,29 @@ function ArticleRow({ blog, article }: { blog: PublicBlog; article: Article }) {
   </li>
 }
 
+/** Readers subscribe with this; the server serves it at /api/v1/…/rss.xml. */
+function blogFeedURL(blog: PublicBlog) {
+  return `/api/v1/blogs/by-handle/${encodeURIComponent(blog.owner.handle)}/${encodeURIComponent(blog.slug)}/rss.xml`
+}
+
+/** Lets feed readers and browsers discover the blog's RSS feed from the page. */
+function useFeedLink(blog: PublicBlog | null) {
+  useEffect(() => {
+    if (!blog) return
+    const link = document.createElement('link')
+    link.rel = 'alternate'
+    link.type = 'application/rss+xml'
+    link.title = blog.title
+    link.href = blogFeedURL(blog)
+    document.head.appendChild(link)
+    return () => link.remove()
+  }, [blog])
+}
+
 export function PublicBlogPage() {
   const { handle: routeHandle = '', slug = '' } = useParams()
   const { blog, loading } = usePublicBlog(routeHandle, slug)
+  useFeedLink(blog)
   if (loading) return <BlogMessage><p>Loading blog…</p></BlogMessage>
   if (!blog) return <BlogUnavailable/>
   const count = blog.articles.length
@@ -1306,6 +1329,7 @@ export function PublicBlogPage() {
       <Link className="public-blog-owner" to={profilePath(blog.owner.handle)}><OwnerMark owner={blog.owner}/><span>{blog.owner.display_name || blog.owner.handle}</span><small>@{blog.owner.handle}</small></Link>
       <h1>{blog.title}</h1>
       {blog.description && <p className="public-blog-description">{blog.description}</p>}
+      <a className="public-blog-rss" href={blogFeedURL(blog)} type="application/rss+xml"><Rss size={14} aria-hidden="true"/>RSS feed</a>
     </header>
     <div className="public-blog-body">
       <p className="public-blog-count">{count === 0 ? 'No articles yet' : `${count} ${count === 1 ? 'article' : 'articles'}`}</p>
@@ -1314,9 +1338,10 @@ export function PublicBlogPage() {
   </BlogFrame>
 }
 
-export function PublicArticlePage() {
+export function PublicArticlePage({ viewer = null }: { viewer?: CurrentUser | null }) {
   const { handle: routeHandle = '', slug = '', article: articleSlug = '' } = useParams()
   const { blog, loading } = usePublicBlog(routeHandle, slug)
+  useFeedLink(blog)
   if (loading) return <BlogMessage><p>Loading article…</p></BlogMessage>
   const article = blog?.articles.find(item => item.slug === articleSlug)
   if (!blog || !article) return <BlogUnavailable/>
@@ -1335,6 +1360,7 @@ export function PublicArticlePage() {
       {article.tags.length > 0 && <ul className="public-article-tags" aria-label="Tags">{article.tags.map(tag => <li key={tag}>{tag}</li>)}</ul>}
       {article.custom_html && <SandboxedHtml html={article.custom_html} title="Custom article content"/>}
     </div>
+    <ArticleComments slug={article.slug} authorId={article.author?.id ?? null} enabled={article.comments_enabled ?? true} viewer={viewer}/>
     {more.length > 0 && <section className="public-blog-more" aria-labelledby="public-blog-more-title">
       <h2 id="public-blog-more-title">More from {blog.title}</h2>
       <ol className="public-blog-list">{more.map(item => <ArticleRow key={item.id} blog={blog} article={item}/>)}</ol>

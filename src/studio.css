@@ -310,3 +310,4 @@
   .st-focus-body.has-palette.has-inspector { grid-template-rows: auto minmax(0, 1fr) 40vh; }
   .st-palette { max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--st-line); }
 }
+.st-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-text-secondary); cursor: pointer; }
