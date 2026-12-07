@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import secrets
 
 from django.conf import settings
 from django.db import transaction
@@ -164,6 +165,10 @@ class StudioPublicPageView(generics.GenericAPIView):
         return Response(self.get_serializer(page).data)
 
 
+def _hash_install_id(install_id):
+    return hashlib.sha256(install_id.encode()).hexdigest()
+
+
 class PushDeviceViewSet(ModelViewSet):
     """Register or remove this device's Expo push token. Users only ever see their own devices."""
     serializer_class = PushDeviceSerializer
@@ -179,15 +184,18 @@ class PushDeviceViewSet(ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        secret_hash = hashlib.sha256(data["install_id"].encode()).hexdigest()
         with transaction.atomic():
             device = PushDevice.objects.select_for_update().filter(token=data["token"]).first()
             if device is None:
-                device = PushDevice.objects.create(user=request.user, token=data["token"], platform=data["platform"], install_secret_hash=secret_hash)
-                return Response(self.get_serializer(device).data, status=status.HTTP_201_CREATED)
-            # A token can only move between accounts from the install that first registered it,
+                # The server mints the install secret and returns it once; the app keeps it in secure
+                # storage and presents it on every later registration of this token.
+                install_id = secrets.token_urlsafe(32)
+                device = PushDevice.objects.create(user=request.user, token=data["token"], platform=data["platform"], install_secret_hash=_hash_install_id(install_id))
+                return Response({**self.get_serializer(device).data, "install_id": install_id}, status=status.HTTP_201_CREATED)
+            # A known token only moves between accounts from the install holding its secret,
             # so knowing someone's push token is not enough to take over their notifications.
-            if not hmac.compare_digest(device.install_secret_hash, secret_hash):
+            presented = data.get("install_id") or ""
+            if not hmac.compare_digest(device.install_secret_hash, _hash_install_id(presented)):
                 return Response({"detail": "This push token is registered to another installation."}, status=status.HTTP_409_CONFLICT)
             device.user = request.user
             device.platform = data["platform"]

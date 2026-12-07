@@ -26,40 +26,48 @@ class PushDeviceApiTests(APITestCase):
         self.alice = User.objects.create_user(username="push-alice", email="alice@example.test", handle="pushalice", password="a-long-test-password")
         self.bob = User.objects.create_user(username="push-bob", email="bob@example.test", handle="pushbob", password="a-long-test-password")
 
-    def register(self, token=TOKEN, platform="ios", install_id=INSTALL):
-        return self.client.post("/api/v1/push-devices/", {"token": token, "platform": platform, "install_id": install_id}, format="json")
+    def register(self, token=TOKEN, platform="ios", install_id=None):
+        body = {"token": token, "platform": platform}
+        if install_id is not None:
+            body["install_id"] = install_id
+        return self.client.post("/api/v1/push-devices/", body, format="json")
 
     def test_requires_authentication(self):
         response = self.register()
         self.assertIn(response.status_code, (401, 403))
 
-    def test_same_install_can_reregister_and_hand_the_token_to_the_next_account(self):
+    def test_first_registration_mints_a_secret_that_is_stored_only_as_a_hash(self):
         self.client.force_authenticate(self.alice)
         first = self.register()
         self.assertEqual(first.status_code, 201)
-        self.assertNotIn("install_id", first.data)
-        self.assertEqual(self.register().status_code, 200)
+        secret = first.data["install_id"]
+        self.assertGreaterEqual(len(secret), 32)
+        device = PushDevice.objects.get(token=TOKEN)
+        self.assertEqual(device.install_secret_hash, hashlib.sha256(secret.encode()).hexdigest())
+        self.assertNotIn("install_id", self.register(install_id=secret).data)
+
+    def test_same_install_can_reregister_and_hand_the_token_to_the_next_account(self):
+        self.client.force_authenticate(self.alice)
+        secret = self.register().data["install_id"]
+        self.assertEqual(self.register(install_id=secret).status_code, 200)
         self.client.force_authenticate(self.bob)
-        moved = self.register(platform="android")
+        moved = self.register(platform="android", install_id=secret)
         self.assertEqual(moved.status_code, 200)
         device = PushDevice.objects.get(token=TOKEN)
         self.assertEqual(device.user, self.bob)
         self.assertEqual(device.platform, "android")
         self.assertEqual(PushDevice.objects.count(), 1)
-        self.assertNotEqual(device.install_secret_hash, INSTALL)
 
-    def test_a_known_token_cannot_be_taken_over_from_another_install(self):
+    def test_a_known_token_cannot_be_taken_over_without_its_secret(self):
         self.client.force_authenticate(self.alice)
         self.register()
         self.client.force_authenticate(self.bob)
-        hijack = self.register(install_id=OTHER_INSTALL)
-        self.assertEqual(hijack.status_code, 409)
+        self.assertEqual(self.register().status_code, 409)
+        self.assertEqual(self.register(install_id=OTHER_INSTALL).status_code, 409)
         self.assertEqual(PushDevice.objects.get(token=TOKEN).user, self.alice)
 
-    def test_install_id_is_required_and_must_be_long(self):
+    def test_install_id_must_be_long_when_given(self):
         self.client.force_authenticate(self.alice)
-        missing = self.client.post("/api/v1/push-devices/", {"token": TOKEN, "platform": "ios"}, format="json")
-        self.assertEqual(missing.status_code, 400)
         self.assertEqual(self.register(install_id="short").status_code, 400)
 
     def test_rejects_tokens_that_are_not_expo_tokens(self):
@@ -81,12 +89,12 @@ class PushDeviceApiTests(APITestCase):
 
     def test_signed_out_token_stays_bound_to_its_install(self):
         self.client.force_authenticate(self.alice)
-        self.register()
+        secret = self.register().data["install_id"]
         self.client.delete(f"/api/v1/push-devices/{TOKEN}/")
         self.client.force_authenticate(self.bob)
-        self.assertEqual(self.register(install_id=OTHER_INSTALL).status_code, 409)
+        self.assertEqual(self.register().status_code, 409)
         self.client.force_authenticate(self.alice)
-        self.assertEqual(self.register().status_code, 200)
+        self.assertEqual(self.register(install_id=secret).status_code, 200)
         self.assertIsNone(PushDevice.objects.get(token=TOKEN).disabled_at)
 
 
