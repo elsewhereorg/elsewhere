@@ -2,8 +2,18 @@ from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.db.models import Q, Sum
-from .models import World, Membership, Channel, Discussion, DiscussionReply, DiscussionVote, Question, Answer, AnswerVote
-from .serializers import WorldSerializer, MembershipSerializer, ChannelSerializer, DiscussionSerializer, DiscussionReplySerializer, QuestionSerializer, AnswerSerializer
+from django.shortcuts import get_object_or_404
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from apps.core.notifications import notify, notify_mentions
+
+
+def _world_viewer(world):
+    """can_view for mentions: anyone for public or unlisted Worlds, members only for private ones."""
+    if world is None or world.visibility != World.Visibility.PRIVATE:
+        return lambda user: True
+    return lambda user: world.memberships.filter(user=user).exists()
+from .models import Announcement, EventRSVP, WorldEvent, World, Membership, Channel, Discussion, DiscussionReply, DiscussionVote, Question, Answer, AnswerVote
+from .serializers import AnnouncementSerializer, WorldEventSerializer, WorldMemberSerializer, WorldSerializer, MembershipSerializer, ChannelSerializer, DiscussionSerializer, DiscussionReplySerializer, QuestionSerializer, AnswerSerializer
 
 def _plain(data):
     """Copy request data into a plain dict (QueryDict ** would yield lists)."""
@@ -48,6 +58,161 @@ class WorldViewSet(viewsets.ModelViewSet):
     def leave(self, request, slug=None):
         Membership.objects.filter(world=self.get_object(), user=request.user).exclude(role=Membership.Role.OWNER).delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    # --- management: members, roles, events and announcements -------------------------------------------
+
+    def _role(self, world, user):
+        if not user.is_authenticated:
+            return None
+        membership = world.memberships.filter(user=user).first()
+        return membership.role if membership else None
+
+    def _require_staff_role(self, world, *, owner_only=False):
+        """Owners (and, unless owner_only, moderators) manage a World. Site staff may always step in."""
+        role = self._role(world, self.request.user)
+        allowed = {Membership.Role.OWNER} if owner_only else {Membership.Role.OWNER, Membership.Role.MODERATOR}
+        if role not in allowed and not self.request.user.is_staff:
+            raise PermissionDenied("Only this World's owner can do that." if owner_only else "Only this World's owner and moderators can do that.")
+        return role
+
+    def _world_for_reading(self):
+        world = self.get_object()
+        if world.visibility == World.Visibility.PRIVATE and self._role(world, self.request.user) is None and not self.request.user.is_staff:
+            raise PermissionDenied("This private World's details are for members only.")
+        return world
+
+    @action(detail=True, methods=["get"], permission_classes=[permissions.AllowAny])
+    def members(self, request, slug=None):
+        world = self._world_for_reading()
+        queryset = world.memberships.select_related("user").filter(user__is_active=True).order_by(
+            models_case_role(), "joined_at",
+        )
+        role = request.query_params.get("role")
+        if role in Membership.Role.values:
+            queryset = queryset.filter(role=role)
+        query = request.query_params.get("q", "").strip()
+        if query:
+            queryset = queryset.filter(Q(user__handle__icontains=query) | Q(user__display_name__icontains=query))
+        page = self.paginate_queryset(queryset)
+        data = WorldMemberSerializer(page if page is not None else queryset, many=True, context={"request": request}).data
+        payload = {"viewer_role": self._role(world, request.user)}
+        if page is not None:
+            response = self.get_paginated_response(data)
+            response.data.update(payload)
+            return response
+        return Response({**payload, "results": data})
+
+    @action(detail=True, methods=["patch", "delete"], permission_classes=[permissions.IsAuthenticated], url_path=r"members/(?P<user_id>\d+)")
+    def member(self, request, slug=None, user_id=None):
+        world = self.get_object()
+        actor_role = self._require_staff_role(world, owner_only=request.method == "PATCH")
+        membership = get_object_or_404(Membership, world=world, user_id=user_id)
+        if membership.role == Membership.Role.OWNER:
+            raise PermissionDenied("The owner's membership cannot be changed here.")
+        if request.method == "DELETE":
+            if membership.role == Membership.Role.MODERATOR and actor_role != Membership.Role.OWNER and not request.user.is_staff:
+                raise PermissionDenied("Only the owner can remove a moderator.")
+            membership.delete()
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        next_role = request.data.get("role")
+        if next_role not in {Membership.Role.MODERATOR, Membership.Role.MEMBER}:
+            raise ValidationError({"role": "Choose moderator or member."})
+        if membership.role != next_role:
+            membership.role = next_role
+            membership.save(update_fields=["role"])
+            if next_role == Membership.Role.MODERATOR:
+                notify(recipient=membership.user, actor=request.user, kind="world_role", message=f"You are now a moderator of {world.name}", target_type="world", target_id=world.slug)
+        return Response(WorldMemberSerializer(membership, context={"request": request}).data)
+
+    @action(detail=True, methods=["get", "post"], permission_classes=[permissions.IsAuthenticatedOrReadOnly])
+    def events(self, request, slug=None):
+        if request.method == "GET":
+            world = self._world_for_reading()
+            queryset = world.events.select_related("created_by").prefetch_related("rsvps")
+            if request.query_params.get("when") != "all":
+                from django.utils import timezone
+                from datetime import timedelta
+                # Upcoming, plus events still running or that started within the last 6 hours when no end is set.
+                now = timezone.now()
+                queryset = queryset.filter(Q(ends_at__gte=now) | Q(ends_at__isnull=True, starts_at__gte=now - timedelta(hours=6)))
+            return Response({"results": WorldEventSerializer(queryset[:100], many=True, context={"request": request}).data})
+        world = self.get_object()
+        self._require_staff_role(world)
+        serializer = WorldEventSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        event = serializer.save(world=world, created_by=request.user)
+        return Response(WorldEventSerializer(event, context={"request": request}).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["patch", "delete"], permission_classes=[permissions.IsAuthenticated], url_path=r"events/(?P<event_id>\d+)")
+    def event(self, request, slug=None, event_id=None):
+        world = self.get_object()
+        self._require_staff_role(world)
+        event = get_object_or_404(WorldEvent, world=world, pk=event_id)
+        if request.method == "DELETE":
+            event.delete()
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        serializer = WorldEventSerializer(event, data=request.data, partial=True, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    @action(detail=True, methods=["post", "delete"], permission_classes=[permissions.IsAuthenticated], url_path=r"events/(?P<event_id>\d+)/rsvp")
+    def rsvp(self, request, slug=None, event_id=None):
+        world = self._world_for_reading()
+        if self._role(world, request.user) is None:
+            raise PermissionDenied("Join this World to respond to its events.")
+        event = get_object_or_404(WorldEvent, world=world, pk=event_id)
+        if request.method == "DELETE":
+            EventRSVP.objects.filter(event=event, user=request.user).delete()
+        else:
+            response = request.data.get("response", EventRSVP.Response.GOING)
+            if response not in EventRSVP.Response.values:
+                raise ValidationError({"response": "Choose going or interested."})
+            EventRSVP.objects.update_or_create(event=event, user=request.user, defaults={"response": response})
+        return Response(WorldEventSerializer(event, context={"request": request}).data)
+
+    @action(detail=True, methods=["get", "post"], permission_classes=[permissions.IsAuthenticatedOrReadOnly])
+    def announcements(self, request, slug=None):
+        if request.method == "GET":
+            world = self._world_for_reading()
+            queryset = world.announcements.select_related("author")[:50]
+            return Response({"results": AnnouncementSerializer(queryset, many=True, context={"request": request}).data})
+        world = self.get_object()
+        self._require_staff_role(world)
+        serializer = AnnouncementSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        announcement = serializer.save(world=world, author=request.user)
+        if request.data.get("notify_members", True) not in (False, "false", "0", 0):
+            members = world.memberships.select_related("user").filter(user__is_active=True).exclude(user=request.user)[:ANNOUNCEMENT_NOTIFY_LIMIT]
+            for membership in members:
+                notify(recipient=membership.user, actor=request.user, kind="announcement", message=f"{world.name}: {announcement.title[:180]}", target_type="world", target_id=world.slug)
+        return Response(AnnouncementSerializer(announcement, context={"request": request}).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["patch", "delete"], permission_classes=[permissions.IsAuthenticated], url_path=r"announcements/(?P<announcement_id>\d+)")
+    def announcement(self, request, slug=None, announcement_id=None):
+        world = self.get_object()
+        self._require_staff_role(world)
+        announcement = get_object_or_404(Announcement, world=world, pk=announcement_id)
+        if request.method == "DELETE":
+            announcement.delete()
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        serializer = AnnouncementSerializer(announcement, data=request.data, partial=True, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+
+ANNOUNCEMENT_NOTIFY_LIMIT = 5000
+
+
+def models_case_role():
+    """Order members owner, moderators, then everyone else."""
+    from django.db.models import Case, IntegerField, Value, When
+    return Case(
+        When(role=Membership.Role.OWNER, then=Value(0)),
+        When(role=Membership.Role.MODERATOR, then=Value(1)),
+        default=Value(2), output_field=IntegerField(),
+    )
 
 class ExternalWorldViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = World.objects.filter(visibility=World.Visibility.PUBLIC).select_related("owner").prefetch_related("memberships")
@@ -121,21 +286,29 @@ class DiscussionViewSet(viewsets.ModelViewSet):
             return qs.filter(Q(world__visibility=World.Visibility.PUBLIC) | Q(world__memberships__user=self.request.user)).distinct()
         return qs.filter(world__visibility=World.Visibility.PUBLIC)
     def perform_create(self, serializer):
-        serializer.save(author=self.request.user)
+        channel = serializer.validated_data.get("channel")
+        world = serializer.validated_data.get("world")
+        if channel is not None and channel.world_id != getattr(world, "pk", None):
+            raise ValidationError({"channel": "Choose a channel in this World."})
+        if channel is not None and channel.is_announcement and not Membership.objects.filter(world=world, user=self.request.user, role__in=["owner", "moderator"]).exists():
+            raise PermissionDenied("Only owners and moderators can post in an announcement channel.")
+        discussion = serializer.save(author=self.request.user)
+        actor = self.request.user
+        notify_mentions(actor=actor, text=f"{discussion.title}\n{discussion.body}", message=f"@{actor.handle} mentioned you in a discussion", target_type="discussion", target_id=discussion.pk, can_view=_world_viewer(discussion.world))
     def perform_update(self, serializer):
         if serializer.validated_data.get("world", serializer.instance.world) != serializer.instance.world:
-            from rest_framework.exceptions import ValidationError
             raise ValidationError({"world": "A discussion cannot be moved to another World."})
         serializer.save()
     @action(detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated])
     def reply(self, request, pk=None):
         serializer = DiscussionReplySerializer(data={**_plain(request.data), "discussion": self.get_object().pk})
         serializer.is_valid(raise_exception=True)
-        serializer.save(author=request.user)
-        from apps.core.models import Notification
+        reply = serializer.save(author=request.user)
         discussion = self.get_object()
-        if discussion.author_id != request.user.id:
-            Notification.objects.create(recipient=discussion.author, actor=request.user, kind="discussion_reply", message=f"@{request.user.handle} replied to your discussion", target_type="discussion", target_id=str(discussion.pk))
+        notified = set()
+        if notify(recipient=discussion.author, actor=request.user, kind="discussion_reply", message=f"@{request.user.handle} replied to your discussion", target_type="discussion", target_id=discussion.pk):
+            notified.add(discussion.author_id)
+        notify_mentions(actor=request.user, text=reply.body, message=f"@{request.user.handle} mentioned you in a discussion", target_type="discussion", target_id=discussion.pk, can_view=_world_viewer(discussion.world), skip_ids=notified)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated])
@@ -210,10 +383,11 @@ class QuestionViewSet(viewsets.ModelViewSet):
         question = self.get_object()
         serializer = AnswerSerializer(data={**_plain(request.data), "question": question.pk})
         serializer.is_valid(raise_exception=True)
-        serializer.save(author=request.user)
-        from apps.core.models import Notification
-        if question.author_id != request.user.id:
-            Notification.objects.create(recipient=question.author, actor=request.user, kind="answer", message=f"@{request.user.handle} answered your question", target_type="question", target_id=str(question.pk))
+        answer = serializer.save(author=request.user)
+        notified = set()
+        if notify(recipient=question.author, actor=request.user, kind="answer", message=f"@{request.user.handle} answered your question", target_type="question", target_id=question.pk):
+            notified.add(question.author_id)
+        notify_mentions(actor=request.user, text=answer.body, message=f"@{request.user.handle} mentioned you in an answer", target_type="question", target_id=question.pk, can_view=_world_viewer(question.world), skip_ids=notified)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated], url_path="accept-answer")
@@ -228,8 +402,11 @@ class QuestionViewSet(viewsets.ModelViewSet):
             from rest_framework.exceptions import ValidationError
             raise ValidationError({"answer": "Choose an answer belonging to this question."})
         question.answers.exclude(pk=answer.pk).update(is_accepted=False)
+        was_accepted = answer.is_accepted
         answer.is_accepted = True
         answer.save(update_fields=["is_accepted"])
+        if not was_accepted:
+            notify(recipient=answer.author, actor=request.user, kind="answer_accepted", message=f"@{request.user.handle} accepted your answer", target_type="question", target_id=question.pk)
         return Response(AnswerSerializer(answer).data)
 
     @action(detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated], url_path="vote-answer")

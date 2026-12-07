@@ -9,14 +9,20 @@ class Post(models.Model):
         FOLLOWERS = "followers", "Followers"
         PRIVATE = "private", "Private"
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="posts")
-    body = models.TextField(max_length=5000)
+    body = models.TextField(max_length=5000, blank=True)
     visibility = models.CharField(max_length=12, choices=Visibility.choices, default=Visibility.PUBLIC)
     world = models.ForeignKey("communities.World", null=True, blank=True, on_delete=models.SET_NULL, related_name="posts")
     reply_to = models.ForeignKey("self", null=True, blank=True, on_delete=models.CASCADE, related_name="replies")
+    # A repost with an empty body is a plain repost; with a body it is a quote post.
+    repost_of = models.ForeignKey("self", null=True, blank=True, on_delete=models.CASCADE, related_name="reposts")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            # One plain repost per user per post; quote posts are unlimited.
+            models.UniqueConstraint(fields=["author", "repost_of"], condition=models.Q(body=""), name="unique_plain_repost"),
+        ]
 
 class PostReaction(models.Model):
     post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name="reactions")
@@ -98,6 +104,7 @@ class BlogArticle(models.Model):
     tags = models.JSONField(default=list, blank=True)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
     scheduled_at = models.DateTimeField(null=True, blank=True)
+    comments_enabled = models.BooleanField(default=True)
     published_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -141,3 +148,16 @@ class BlogProfile(models.Model):
                 suffix += 1
             self.slug = candidate
         super().save(*args, **kwargs)
+
+
+class ArticleComment(models.Model):
+    article = models.ForeignKey(BlogArticle, on_delete=models.CASCADE, related_name="comments")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="article_comments")
+    parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.CASCADE, related_name="children")
+    body = models.TextField(max_length=3000)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+        indexes = [models.Index(fields=["article", "created_at"])]

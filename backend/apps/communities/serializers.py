@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_field
-from .models import World, Membership, Channel, Discussion, DiscussionReply, Question, Answer
+from .models import Announcement, EventRSVP, World, WorldEvent, Membership, Channel, Discussion, DiscussionReply, Question, Answer
 from apps.accounts.serializers import UserSerializer
 
 class WorldSerializer(serializers.ModelSerializer):
@@ -137,3 +137,65 @@ class QuestionSerializer(serializers.ModelSerializer):
         model = Question
         fields = ["id", "author", "world", "title", "body", "topics", "answers", "created_at"]
         read_only_fields = ["id", "author", "created_at"]
+
+
+class WorldMemberSerializer(serializers.ModelSerializer):
+    user = UserSerializer(read_only=True)
+
+    class Meta:
+        model = Membership
+        fields = ["id", "user", "role", "joined_at"]
+        read_only_fields = fields
+
+
+class WorldEventSerializer(serializers.ModelSerializer):
+    created_by = UserSerializer(read_only=True)
+    going_count = serializers.SerializerMethodField()
+    interested_count = serializers.SerializerMethodField()
+    viewer_response = serializers.SerializerMethodField()
+
+    class Meta:
+        model = WorldEvent
+        fields = ["id", "world", "title", "description", "location", "starts_at", "ends_at", "created_by", "going_count", "interested_count", "viewer_response", "created_at"]
+        read_only_fields = ["id", "world", "created_by", "created_at"]
+
+    def get_going_count(self, obj) -> int:
+        return obj.rsvps.filter(response=EventRSVP.Response.GOING).count()
+
+    def get_interested_count(self, obj) -> int:
+        return obj.rsvps.filter(response=EventRSVP.Response.INTERESTED).count()
+
+    def get_viewer_response(self, obj) -> str | None:
+        user = self.context["request"].user
+        if not user.is_authenticated:
+            return None
+        rsvp = obj.rsvps.filter(user=user).first()
+        return rsvp.response if rsvp else None
+
+    def validate_title(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError("Give the event a title.")
+        return value
+
+    def validate(self, attrs):
+        starts_at = attrs.get("starts_at", getattr(self.instance, "starts_at", None))
+        ends_at = attrs.get("ends_at", getattr(self.instance, "ends_at", None))
+        if starts_at and ends_at and ends_at <= starts_at:
+            raise serializers.ValidationError({"ends_at": "The event must end after it starts."})
+        return attrs
+
+
+class AnnouncementSerializer(serializers.ModelSerializer):
+    author = UserSerializer(read_only=True)
+
+    class Meta:
+        model = Announcement
+        fields = ["id", "world", "author", "title", "body", "is_pinned", "created_at"]
+        read_only_fields = ["id", "world", "author", "created_at"]
+
+    def validate_title(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError("Give the announcement a title.")
+        return value

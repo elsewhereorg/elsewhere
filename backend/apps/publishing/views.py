@@ -8,8 +8,9 @@ from rest_framework.exceptions import NotAuthenticated, ValidationError, Permiss
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from apps.core.models import Notification
-from .models import Post, Moment, MomentComment, MomentLike, MomentView, BlogArticle, BlogProfile, PostReaction, PostBookmark
-from .serializers import PostSerializer, MomentSerializer, MomentAuthorSerializer, MomentCommentSerializer, BlogArticleSerializer, BlogProfileSerializer
+from .models import ArticleComment, Post, Moment, MomentComment, MomentLike, MomentView, BlogArticle, BlogProfile, PostReaction, PostBookmark
+from apps.core.notifications import notify, notify_mentions
+from .serializers import ArticleCommentSerializer, post_is_shareable, viewer_hidden_author_ids, PostSerializer, MomentSerializer, MomentAuthorSerializer, MomentCommentSerializer, BlogArticleSerializer, BlogProfileSerializer
 
 class ExternalPostViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = Post.objects.filter(
@@ -27,11 +28,11 @@ class OwnerOrReadOnly(permissions.BasePermission):
         return request.method in permissions.SAFE_METHODS or obj.author_id == request.user.id
 
 class PostViewSet(viewsets.ModelViewSet):
-    queryset = Post.objects.select_related("author", "world").prefetch_related("reactions", "bookmarks")
+    queryset = Post.objects.select_related("author", "world", "repost_of__author", "repost_of__world").prefetch_related("reactions", "bookmarks")
     serializer_class = PostSerializer
     permission_classes = [permissions.IsAuthenticatedOrReadOnly, OwnerOrReadOnly]
     search_fields = ["body", "author__handle"]
-    filterset_fields = ["world", "visibility", "reply_to", "author"]
+    filterset_fields = ["world", "visibility", "reply_to", "author", "repost_of"]
     def get_queryset(self):
         qs = super().get_queryset()
         if not self.request.user.is_authenticated:
@@ -47,12 +48,25 @@ class PostViewSet(viewsets.ModelViewSet):
             author__followers__accepted=True,
         )
         return qs.exclude(author_id__in=blocked_ids).exclude(author_id__in=blocked_by_ids).exclude(author_id__in=muted_ids).filter(visible_world & visible_to_user).distinct()
+    def _shareable_original(self, post):
+        """Resolve a repost target to the original post and check the viewer may share it."""
+        if post.repost_of_id and not post.body:
+            post = post.repost_of  # reposting a plain repost shares the original
+        if not self.get_queryset().filter(pk=post.pk).exists() or not post_is_shareable(post):
+            raise PermissionDenied("Only public posts you can see can be reposted or quoted.")
+        return post
+
     def perform_create(self, serializer):
         reply_to = serializer.validated_data.get("reply_to")
         if reply_to and not self.get_queryset().filter(pk=reply_to.pk).exists():
             raise PermissionDenied("You cannot reply to a post you cannot view.")
+        repost_of = serializer.validated_data.get("repost_of")
         world = serializer.validated_data.get("world")
         visibility = serializer.validated_data.get("visibility", Post.Visibility.PUBLIC)
+        if repost_of:
+            repost_of = self._shareable_original(repost_of)
+            if not serializer.validated_data.get("body"):
+                raise ValidationError({"body": "Use the repost action for a repost without a comment."})
         if reply_to:
             # Replies inherit the parent post's audience and World. Otherwise a
             # reply to a followers-only/private post could accidentally become
@@ -61,10 +75,30 @@ class PostViewSet(viewsets.ModelViewSet):
             world = reply_to.world
         if world and world.visibility != "public" and not world.memberships.filter(user=self.request.user).exists():
             raise PermissionDenied("Join this World before publishing to it.")
-        post = serializer.save(author=self.request.user, visibility=visibility, world=world)
-        if post.reply_to_id and post.reply_to.author_id != self.request.user.id:
-            from apps.core.models import Notification
-            Notification.objects.create(recipient=post.reply_to.author, actor=self.request.user, kind="post_reply", message=f"@{self.request.user.handle} replied to your post", target_type="post", target_id=str(post.reply_to_id))
+        post = serializer.save(author=self.request.user, visibility=visibility, world=world, repost_of=repost_of)
+        actor = self.request.user
+        notified = set()
+        if post.reply_to_id:
+            if notify(recipient=post.reply_to.author, actor=actor, kind="post_reply", message=f"@{actor.handle} replied to your post", target_type="post", target_id=post.reply_to_id):
+                notified.add(post.reply_to.author_id)
+        if repost_of:
+            if notify(recipient=repost_of.author, actor=actor, kind="quote", message=f"@{actor.handle} quoted your post", target_type="post", target_id=post.pk):
+                notified.add(repost_of.author_id)
+        notify_mentions(
+            actor=actor, text=post.body, message=f"@{actor.handle} mentioned you in a post", target_type="post", target_id=post.pk,
+            can_view=lambda user: self._user_can_view(user, post), skip_ids=notified,
+        )
+
+    @staticmethod
+    def _user_can_view(user, post):
+        if post.world_id and post.world.visibility != "public" and not post.world.memberships.filter(user=user).exists():
+            return False
+        if post.visibility == Post.Visibility.PUBLIC:
+            return True
+        if post.visibility == Post.Visibility.FOLLOWERS:
+            from apps.federation.models import Follow
+            return Follow.objects.filter(follower=user, following=post.author, accepted=True).exists()
+        return False
 
     def perform_update(self, serializer):
         instance, data = serializer.instance, serializer.validated_data
@@ -88,6 +122,9 @@ class PostViewSet(viewsets.ModelViewSet):
         if timeline == "following" and not request.user.is_authenticated:
             raise NotAuthenticated("Sign in to see posts from people you follow.")
         queryset = self.get_queryset().filter(reply_to__isnull=True).exclude(visibility=Post.Visibility.PRIVATE)
+        # A plain repost of someone the viewer has hidden, or of a post no longer public, would be an empty card.
+        hidden = viewer_hidden_author_ids(request)
+        queryset = queryset.exclude(Q(body="") & (Q(repost_of__author_id__in=hidden) | ~Q(repost_of__visibility=Post.Visibility.PUBLIC) | Q(repost_of__author__is_active=False)))
         if timeline == "following":
             from apps.federation.models import Follow
             following_ids = Follow.objects.filter(follower=request.user, accepted=True).values_list("following_id", flat=True)
@@ -108,6 +145,20 @@ class PostViewSet(viewsets.ModelViewSet):
             from apps.core.models import Notification
             Notification.objects.get_or_create(recipient=post.author, actor=request.user, kind="like", target_type="post", target_id=str(post.pk), defaults={"message": f"@{request.user.handle} liked your post"})
         return Response({"liked": created, "like_count": post.reactions.filter(kind="like").count()})
+
+    @action(detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated])
+    def repost(self, request, pk=None):
+        """Toggle a plain repost of this post (or of the original, when this is itself a plain repost)."""
+        original = self._shareable_original(self.get_object())
+        existing = Post.objects.filter(author=request.user, repost_of=original, body="").first()
+        if existing:
+            existing.delete()
+            reposted = False
+        else:
+            Post.objects.create(author=request.user, repost_of=original, body="", visibility=Post.Visibility.PUBLIC)
+            reposted = True
+            notify(recipient=original.author, actor=request.user, kind="repost", message=f"@{request.user.handle} reposted your post", target_type="post", target_id=original.pk)
+        return Response({"id": original.pk, "reposted": reposted, "repost_count": original.reposts.count()})
 
     @action(detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated])
     def bookmark(self, request, pk=None):
@@ -267,6 +318,7 @@ class BlogArticleViewSet(SlugLookupMixin, viewsets.ModelViewSet):
     lookup_field = "slug"
     search_fields = ["title", "excerpt", "body", "tags"]
     filterset_fields = ["status", "author", "blog"]
+    interaction_actions = ("comments", "delete_comment")
     def get_queryset(self):
         qs = super().get_queryset()
         if self.request.user.is_authenticated:
@@ -302,6 +354,48 @@ class BlogArticleViewSet(SlugLookupMixin, viewsets.ModelViewSet):
         if instance.cover:
             instance.cover.delete(save=False)
         instance.delete()
+
+    @action(detail=True, methods=["get", "post"], url_path="comments")
+    def comments(self, request, slug=None):
+        article = self.get_object()
+        if article.status != BlogArticle.Status.PUBLISHED:
+            raise Http404
+        if request.method == "GET":
+            hidden = viewer_hidden_author_ids(request)
+            queryset = article.comments.select_related("author", "article").exclude(author_id__in=hidden)[:500]
+            return Response({"comments_enabled": article.comments_enabled, "results": ArticleCommentSerializer(queryset, many=True, context={"request": request}).data})
+        if not request.user.is_authenticated:
+            raise NotAuthenticated()
+        if not article.comments_enabled:
+            raise PermissionDenied("Comments are turned off for this article.")
+        serializer = ArticleCommentSerializer(data=request.data, context={"request": request, "article": article})
+        serializer.is_valid(raise_exception=True)
+        parent = serializer.validated_data.get("parent")
+        if parent is not None and parent.author_id in viewer_hidden_author_ids(request):
+            raise PermissionDenied("You cannot reply to this comment.")
+        comment = serializer.save(article=article, author=request.user)
+        actor = request.user
+        notified = set()
+        if notify(recipient=article.author, actor=actor, kind="article_comment", message=f"@{actor.handle} commented on “{article.title[:80]}”", target_type="article", target_id=article.pk):
+            notified.add(article.author_id)
+        if parent is not None and parent.author_id not in notified:
+            if notify(recipient=parent.author, actor=actor, kind="comment_reply", message=f"@{actor.handle} replied to your comment", target_type="article", target_id=article.pk):
+                notified.add(parent.author_id)
+        notify_mentions(actor=actor, text=comment.body, message=f"@{actor.handle} mentioned you in a comment", target_type="article", target_id=article.pk, can_view=lambda user: True, skip_ids=notified)
+        return Response(ArticleCommentSerializer(comment, context={"request": request}).data, status=201)
+
+    @action(detail=True, methods=["delete"], url_path=r"comments/(?P<comment_id>\d+)")
+    def delete_comment(self, request, slug=None, comment_id=None):
+        if not request.user.is_authenticated:
+            raise NotAuthenticated()
+        article = self.get_object()
+        comment = article.comments.filter(pk=comment_id).first()
+        if comment is None:
+            raise Http404
+        if not (comment.author_id == request.user.id or article.author_id == request.user.id or request.user.is_staff):
+            raise PermissionDenied("Only the commenter or the article author can remove this comment.")
+        comment.delete()
+        return Response(status=204)
 
 class ExternalBlogViewSet(SlugLookupMixin, viewsets.ReadOnlyModelViewSet):
     queryset = BlogArticle.objects.filter(status=BlogArticle.Status.PUBLISHED, author__is_active=True, author__is_discoverable=True).select_related("author")
@@ -386,3 +480,54 @@ class PublicBlogDirectoryView(generics.GenericAPIView):
                 "latest_article": {"title": latest.title, "slug": latest.slug, "published_at": latest.published_at} if latest else None,
             })
         return Response({"results": results})
+
+
+class BlogFeedView(generics.GenericAPIView):
+    """RSS 2.0 feed of a blog's published articles. Public, unauthenticated, and only for discoverable owners."""
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+    serializer_class = BlogProfileSerializer
+    FEED_SIZE = 30
+
+    def get(self, request, handle, slug=None):
+        from django.conf import settings
+        from django.contrib.auth import get_user_model
+        from django.http import HttpResponse
+        from django.utils.feedgenerator import Rss201rev2Feed
+
+        owner = get_user_model().objects.filter(handle=handle, is_discoverable=True, is_active=True).first()
+        if owner is None:
+            raise Http404
+        profiles = BlogProfile.objects.filter(owner=owner)
+        profile = profiles.filter(slug=slug).first() if slug else profiles.order_by("-updated_at", "-pk").first()
+        if profile is None:
+            raise Http404
+        site = settings.FRONTEND_URL.rstrip("/")
+        blog_url = f"{site}/blogs/{owner.handle}/{profile.slug}"
+        feed = Rss201rev2Feed(
+            title=profile.title,
+            link=blog_url,
+            description=profile.description or f"Writing by @{owner.handle} on {settings.INSTANCE_NAME}",
+            language="en",
+            feed_url=request.build_absolute_uri(),
+            author_name=owner.display_name or owner.handle,
+        )
+        articles = profile.articles.filter(status=BlogArticle.Status.PUBLISHED, published_at__isnull=False).order_by("-published_at", "-pk")[:self.FEED_SIZE]
+        for article in articles:
+            link = f"{blog_url}/{article.slug}"
+            summary = article.excerpt or (article.body[:500] + ("…" if len(article.body) > 500 else ""))
+            feed.add_item(
+                title=article.title,
+                link=link,
+                unique_id=link,
+                unique_id_is_permalink=True,
+                description=summary,
+                pubdate=article.published_at,
+                updateddate=article.updated_at,
+                author_name=owner.display_name or owner.handle,
+                categories=[str(tag) for tag in (article.tags or []) if isinstance(tag, (str, int))][:10],
+            )
+        response = HttpResponse(content_type="application/rss+xml; charset=utf-8")
+        feed.write(response, "utf-8")
+        response["Cache-Control"] = "public, max-age=900"
+        return response

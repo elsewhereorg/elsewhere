@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
-from .models import Post, Moment, MomentComment, BlogArticle, BlogProfile
+from .models import ArticleComment, Post, Moment, MomentComment, BlogArticle, BlogProfile
 from apps.accounts.serializers import UserSerializer
 from apps.core.customization import validate_custom_css, validate_custom_html
 from .story_design import validate_story_design
@@ -28,18 +28,44 @@ def validate_image_upload(value, *, max_size, error_message):
         value.seek(0)
     return value
 
+def viewer_hidden_author_ids(request):
+    """Authors the viewer must not see (blocked either way, or muted), cached on the request."""
+    cached = getattr(request, "_hidden_author_ids", None)
+    if cached is not None:
+        return cached
+    hidden = set()
+    user = getattr(request, "user", None)
+    if user is not None and user.is_authenticated:
+        from apps.core.notifications import hidden_actor_ids
+        hidden = hidden_actor_ids(user)
+    request._hidden_author_ids = hidden
+    return hidden
+
+
+def post_is_shareable(post):
+    """Only public posts outside private Worlds can be reposted, quoted, or shown inside someone else's repost."""
+    return post.visibility == Post.Visibility.PUBLIC and (post.world_id is None or post.world.visibility == "public")
+
+
 class PostSerializer(serializers.ModelSerializer):
     author = UserSerializer(read_only=True)
     like_count = serializers.SerializerMethodField()
     reply_count = serializers.SerializerMethodField()
+    repost_count = serializers.SerializerMethodField()
     liked = serializers.SerializerMethodField()
     bookmarked = serializers.SerializerMethodField()
+    reposted = serializers.SerializerMethodField()
+    repost_of = serializers.PrimaryKeyRelatedField(queryset=Post.objects.all(), required=False, allow_null=True)
+    reposted_post = serializers.SerializerMethodField()
 
     def get_like_count(self, obj) -> int:
         return obj.reactions.filter(kind="like").count()
 
     def get_reply_count(self, obj) -> int:
         return obj.replies.filter(visibility=Post.Visibility.PUBLIC).count()
+
+    def get_repost_count(self, obj) -> int:
+        return obj.reposts.count()
 
     def get_liked(self, obj) -> bool:
         user = self.context["request"].user
@@ -49,9 +75,38 @@ class PostSerializer(serializers.ModelSerializer):
         user = self.context["request"].user
         return user.is_authenticated and obj.bookmarks.filter(user=user).exists()
 
+    def get_reposted(self, obj) -> bool:
+        user = self.context["request"].user
+        return user.is_authenticated and obj.reposts.filter(author=user, body="").exists()
+
+    def get_reposted_post(self, obj) -> dict | None:
+        """The post this one reposts or quotes, one level deep. Unavailable when its author is hidden or it stopped being public."""
+        if not obj.repost_of_id or self.context.get("nested"):
+            return None
+        original = obj.repost_of
+        if original.author_id in viewer_hidden_author_ids(self.context["request"]) or not post_is_shareable(original) or not original.author.is_active:
+            return {"id": original.pk, "unavailable": True}
+        return PostSerializer(original, context={**self.context, "nested": True}).data
+
+    def validate_body(self, value):
+        return value.strip() if isinstance(value, str) else value
+
+    def validate(self, attrs):
+        body = attrs.get("body", getattr(self.instance, "body", ""))
+        repost_of = attrs.get("repost_of", getattr(self.instance, "repost_of", None))
+        if not body and repost_of is None:
+            raise serializers.ValidationError({"body": "Write something to post."})
+        if self.instance is not None and "repost_of" in attrs and attrs["repost_of"] != self.instance.repost_of:
+            raise serializers.ValidationError({"repost_of": "A repost cannot be changed to point at another post."})
+        if self.instance is not None and self.instance.repost_of_id and not self.instance.body and body:
+            raise serializers.ValidationError({"body": "A plain repost cannot be edited into a quote. Quote the post instead."})
+        if repost_of is not None and attrs.get("reply_to"):
+            raise serializers.ValidationError({"repost_of": "A reply cannot also be a repost."})
+        return attrs
+
     class Meta:
         model = Post
-        fields = ["id", "author", "body", "visibility", "world", "reply_to", "like_count", "reply_count", "liked", "bookmarked", "created_at", "updated_at"]
+        fields = ["id", "author", "body", "visibility", "world", "reply_to", "repost_of", "reposted_post", "like_count", "reply_count", "repost_count", "liked", "bookmarked", "reposted", "created_at", "updated_at"]
         read_only_fields = ["id", "author", "published_at", "created_at", "updated_at"]
 
 class MomentAuthorSerializer(serializers.ModelSerializer):
@@ -73,6 +128,33 @@ class MomentCommentSerializer(serializers.ModelSerializer):
         value = value.strip()
         if not value:
             raise serializers.ValidationError("Write a comment first.")
+        return value
+
+
+class ArticleCommentSerializer(serializers.ModelSerializer):
+    author = MomentAuthorSerializer(read_only=True)
+    parent = serializers.PrimaryKeyRelatedField(queryset=ArticleComment.objects.all(), required=False, allow_null=True)
+    can_delete = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ArticleComment
+        fields = ["id", "author", "parent", "body", "can_delete", "created_at", "updated_at"]
+        read_only_fields = ["id", "author", "created_at", "updated_at"]
+
+    def get_can_delete(self, obj) -> bool:
+        user = self.context["request"].user
+        return user.is_authenticated and (obj.author_id == user.id or obj.article.author_id == user.id or user.is_staff)
+
+    def validate_body(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError("Write a comment first.")
+        return value
+
+    def validate_parent(self, value):
+        article = self.context.get("article")
+        if value is not None and article is not None and value.article_id != article.pk:
+            raise serializers.ValidationError("Reply to a comment on this article.")
         return value
 
 
@@ -129,9 +211,16 @@ class BlogArticleSerializer(serializers.ModelSerializer):
     author = UserSerializer(read_only=True)
     blog = serializers.PrimaryKeyRelatedField(queryset=BlogProfile.objects.all(), required=False, allow_null=True)
     slug = serializers.SlugField(required=False, allow_blank=True)
+    comment_count = serializers.SerializerMethodField()
+
+    def get_comment_count(self, obj) -> int:
+        request = self.context.get("request")
+        hidden = viewer_hidden_author_ids(request) if request is not None else set()
+        return obj.comments.exclude(author_id__in=hidden).count()
+
     class Meta:
         model = BlogArticle
-        fields = ["id", "author", "blog", "title", "slug", "excerpt", "body", "custom_css", "custom_html", "cover", "tags", "status", "scheduled_at", "published_at", "created_at", "updated_at"]
+        fields = ["id", "author", "blog", "title", "slug", "excerpt", "body", "custom_css", "custom_html", "cover", "tags", "status", "scheduled_at", "comments_enabled", "comment_count", "published_at", "created_at", "updated_at"]
         read_only_fields = ["id", "author", "published_at", "created_at", "updated_at"]
 
     def validate_custom_css(self, value):

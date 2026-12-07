@@ -107,3 +107,42 @@ class AnswerVote(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=["answer", "user"], name="unique_answer_vote")]
+
+
+class WorldEvent(models.Model):
+    world = models.ForeignKey(World, on_delete=models.CASCADE, related_name="events")
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="created_world_events")
+    title = models.CharField(max_length=140)
+    description = models.TextField(max_length=3000, blank=True)
+    location = models.CharField(max_length=200, blank=True)
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["starts_at", "pk"]
+
+
+class EventRSVP(models.Model):
+    class Response(models.TextChoices):
+        GOING = "going", "Going"
+        INTERESTED = "interested", "Interested"
+    event = models.ForeignKey(WorldEvent, on_delete=models.CASCADE, related_name="rsvps")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="event_rsvps")
+    response = models.CharField(max_length=12, choices=Response.choices, default=Response.GOING)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["event", "user"], name="unique_event_rsvp")]
+
+
+class Announcement(models.Model):
+    world = models.ForeignKey(World, on_delete=models.CASCADE, related_name="announcements")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="world_announcements")
+    title = models.CharField(max_length=140)
+    body = models.TextField(max_length=5000)
+    is_pinned = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-is_pinned", "-created_at"]
