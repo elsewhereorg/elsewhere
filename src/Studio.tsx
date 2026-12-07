@@ -1250,60 +1250,95 @@ function usePublicBlog(routeHandle: string, slug: string) {
   return { blog: loading ? null : state.blog, loading }
 }
 
-/** Full-page frame in the owner's design: palette, cover and the custom CSS they wrote in Studio. */
+const publishedOn = (iso: string | null) => iso ? new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : ''
+const minutesToRead = (body: string) => Math.max(1, Math.round(body.split(/\s+/).filter(Boolean).length / 230))
+const profilePath = (handle: string) => `/profiles/${encodeURIComponent(handle)}`
+const articlePath = (blog: PublicBlog, article: Article) => `/blogs/@${blog.owner.handle}/${blog.slug}/${article.slug}`
+
+function OwnerMark({ owner }: { owner: PublicBlog['owner'] }) {
+  return owner.avatar ? <img className="public-blog-mark" src={owner.avatar} alt=""/> : <span className="public-blog-mark" aria-hidden="true">{(owner.display_name || owner.handle).slice(0, 1).toUpperCase()}</span>
+}
+
+/**
+ * A blog or article in Elsewhere's reading layout. Owners customise it from Studio: the accent palette
+ * (`public-blog-<accent>`), the cover, and CSS/HTML scoped to `.public-blog-page` (blog) and `.article-<id>` (article).
+ */
 function BlogFrame({ blog, children }: { blog: PublicBlog; children: ReactNode }) {
-  return <div className={`public-blog-root public-blog-${blog.accent}`}>
+  return <div className={`page-content public-blog-root public-blog-${blog.accent}`}>
     <article className="public-blog-page studio-frame">
       {blog.custom_css && <style>{scopeCss(blog.custom_css, '.public-blog-page')}</style>}
-      {blog.cover && <img className="public-blog-cover" src={blog.cover} alt=""/>}
-      <header><Link to="/blogs">← All blogs</Link><Link to={`/profiles/${encodeURIComponent(blog.owner.handle)}`}>@{blog.owner.handle}</Link></header>
-      <main>{children}</main>
+      {children}
       {blog.custom_html && <SandboxedHtml html={blog.custom_html} title="Custom blog content"/>}
     </article>
   </div>
 }
 
+function BlogMessage({ children, alert = false }: { children: ReactNode; alert?: boolean }) {
+  return <div className="page-content public-blog-root"><div className="public-blog-page public-blog-message" role={alert ? 'alert' : 'status'}>{children}</div></div>
+}
+
 function BlogUnavailable() {
-  return <div className="public-blog-root"><div className="public-blog-page"><p role="alert">This blog is unavailable.</p><Link to="/blogs">Explore writing ↗</Link></div></div>
+  return <BlogMessage alert><h1>This blog isn't available</h1><p>It may have been unpublished, or the link may be wrong.</p><Link to="/blogs">Browse blogs</Link></BlogMessage>
+}
+
+/** One article in a blog's list. The title link covers the whole row, so each row is a single link. */
+function ArticleRow({ blog, article }: { blog: PublicBlog; article: Article }) {
+  return <li className={`public-blog-article article-${article.id}${article.cover ? ' has-cover' : ''}`}>
+    {article.custom_css && <style>{scopeCss(article.custom_css, `.public-blog-page .article-${article.id}`)}</style>}
+    <div className="public-blog-article-text">
+      <h2><Link to={articlePath(blog, article)}>{article.title}</Link></h2>
+      {article.excerpt && <p>{article.excerpt}</p>}
+      <div className="public-blog-meta">{article.published_at && <time dateTime={article.published_at}>{publishedOn(article.published_at)}</time>}{article.tags.length > 0 && <span>{article.tags.join(', ')}</span>}</div>
+    </div>
+    {article.cover && <img src={article.cover} alt="" loading="lazy"/>}
+  </li>
 }
 
 export function PublicBlogPage() {
   const { handle: routeHandle = '', slug = '' } = useParams()
   const { blog, loading } = usePublicBlog(routeHandle, slug)
-  if (loading) return <div className="public-blog-root"><div className="public-blog-page"><p role="status">Loading blog…</p></div></div>
+  if (loading) return <BlogMessage><p>Loading blog…</p></BlogMessage>
   if (!blog) return <BlogUnavailable/>
+  const count = blog.articles.length
   return <BlogFrame blog={blog}>
-    <div className="public-blog-owner">{blog.owner.avatar && <img src={blog.owner.avatar} alt=""/>}<div><h1>{blog.title}</h1>{blog.description && <p>{blog.description}</p>}</div></div>
-    {blog.articles.map(article => <section className={`public-blog-article article-${article.id}${article.cover ? ' has-cover' : ''}`} key={article.id}>
-      {article.custom_css && <style>{scopeCss(article.custom_css, `.public-blog-page .article-${article.id}`)}</style>}
-      {article.cover && <img src={article.cover} alt=""/>}
-      <div>
-        <small>{article.published_at ? new Date(article.published_at).toLocaleDateString() : ''}{article.tags.length ? ` · ${article.tags.join(', ')}` : ''}</small>
-        <h2><Link to={`/blogs/@${blog.owner.handle}/${blog.slug}/${article.slug}`}>{article.title}</Link></h2>
-        {article.excerpt && <p>{article.excerpt}</p>}
-        <Link className="public-blog-read" to={`/blogs/@${blog.owner.handle}/${blog.slug}/${article.slug}`}>Read article →</Link>
-      </div>
-    </section>)}
-    {blog.articles.length === 0 && <p className="st-empty">No published articles yet.</p>}
+    <header className="public-blog-masthead">
+      {blog.cover && <img className="public-blog-cover" src={blog.cover} alt=""/>}
+      <Link className="public-blog-owner" to={profilePath(blog.owner.handle)}><OwnerMark owner={blog.owner}/><span>{blog.owner.display_name || blog.owner.handle}</span><small>@{blog.owner.handle}</small></Link>
+      <h1>{blog.title}</h1>
+      {blog.description && <p className="public-blog-description">{blog.description}</p>}
+    </header>
+    <div className="public-blog-body">
+      <p className="public-blog-count">{count === 0 ? 'No articles yet' : `${count} ${count === 1 ? 'article' : 'articles'}`}</p>
+      {count > 0 && <ol className="public-blog-list">{blog.articles.map(article => <ArticleRow key={article.id} blog={blog} article={article}/>)}</ol>}
+    </div>
   </BlogFrame>
 }
 
 export function PublicArticlePage() {
   const { handle: routeHandle = '', slug = '', article: articleSlug = '' } = useParams()
   const { blog, loading } = usePublicBlog(routeHandle, slug)
-  if (loading) return <div className="public-blog-root"><div className="public-blog-page"><p role="status">Loading article…</p></div></div>
+  if (loading) return <BlogMessage><p>Loading article…</p></BlogMessage>
   const article = blog?.articles.find(item => item.slug === articleSlug)
   if (!blog || !article) return <BlogUnavailable/>
+  const more = blog.articles.filter(item => item.id !== article.id).slice(0, 3)
   return <BlogFrame blog={blog}>
-    <p className="public-blog-crumb"><Link to={`/blogs/@${blog.owner.handle}/${blog.slug}`}>{blog.title}</Link></p>
+    <nav className="public-blog-crumb" aria-label="Blog"><Link to={`/blogs/@${blog.owner.handle}/${blog.slug}`}><ArrowLeft size={15} aria-hidden="true"/><OwnerMark owner={blog.owner}/><span>{blog.title}</span></Link></nav>
     <div className={`public-article article-${article.id}`}>
       {article.custom_css && <style>{scopeCss(article.custom_css, `.public-blog-page .article-${article.id}`)}</style>}
-      <small>{article.published_at ? new Date(article.published_at).toLocaleDateString() : ''}{article.tags.length ? ` · ${article.tags.join(', ')}` : ''}</small>
-      <h1>{article.title}</h1>
+      <header className="public-article-head">
+        <h1>{article.title}</h1>
+        {article.excerpt && <p className="public-article-dek">{article.excerpt}</p>}
+        <div className="public-blog-meta"><Link to={profilePath(blog.owner.handle)}>{blog.owner.display_name || `@${blog.owner.handle}`}</Link>{article.published_at && <time dateTime={article.published_at}>{publishedOn(article.published_at)}</time>}<span>{minutesToRead(article.body)} min read</span></div>
+      </header>
       {article.cover && <img className="public-article-cover" src={article.cover} alt=""/>}
       <MarkdownPreview value={article.body}/>
+      {article.tags.length > 0 && <ul className="public-article-tags" aria-label="Tags">{article.tags.map(tag => <li key={tag}>{tag}</li>)}</ul>}
       {article.custom_html && <SandboxedHtml html={article.custom_html} title="Custom article content"/>}
     </div>
+    {more.length > 0 && <section className="public-blog-more" aria-labelledby="public-blog-more-title">
+      <h2 id="public-blog-more-title">More from {blog.title}</h2>
+      <ol className="public-blog-list">{more.map(item => <ArticleRow key={item.id} blog={blog} article={item}/>)}</ol>
+    </section>}
   </BlogFrame>
 }
 

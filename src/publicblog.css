@@ -1,25 +1,10 @@
-/* Public blog page (read-only view) */
-.public-blog-page { width:min(100% - 36px,900px); min-height:100vh; margin:0 auto; padding:28px 0 70px; color:var(--color-text-primary); }
-.public-blog-page>header { display:flex; justify-content:space-between; gap:15px; padding:0 0 18px; border-bottom:1px solid var(--color-border); color:var(--color-text-tertiary); font-size:10px; }
-.public-blog-page>header a { color:var(--color-text-secondary); text-decoration:none; }
-.public-blog-cover { display:block; width:100%; max-height:250px; margin-bottom:22px; object-fit:cover; }
-.public-blog-page main { max-width:720px; margin:45px auto 0; }
-.public-blog-owner { display:flex; align-items:center; gap:15px; margin-bottom:45px; }
-.public-blog-owner>img { width:52px; height:52px; border-radius:50%; object-fit:cover; }
-.public-blog-owner h1 { margin:0; font-size:clamp(28px,5vw,42px); font-weight:680; letter-spacing:-1.3px; }
-.public-blog-owner p { margin:7px 0 0; color:var(--color-text-secondary); font-size:12px; line-height:1.6; }
-.public-blog-article { display:grid; grid-template-columns:130px minmax(0,1fr); gap:22px; padding:20px 0; border-top:1px solid var(--color-border); }
-.public-blog-article>img { width:130px; height:100px; object-fit:cover; }
-.public-blog-article small { color:var(--color-text-tertiary); font-size:9px; }
-.public-blog-article h2 { margin:7px 0; font-family:Newsreader,Georgia,serif; font-size:22px; font-weight:500; }
-.public-blog-article p { color:var(--color-text-secondary); font-size:11px; line-height:1.7; }
-.public-blog-article details { margin-top:10px; color:var(--color-text-secondary); font-size:10px; }
-.public-blog-article summary { cursor:pointer; }
-.public-blog-article details>div { padding-top:12px; white-space:pre-wrap; font-size:12px; line-height:1.8; }
-@media(max-width:520px) { .public-blog-page { width:calc(100% - 28px); padding-top:18px; }.public-blog-page main { margin-top:30px; }.public-blog-article { grid-template-columns:1fr; gap:10px; }.public-blog-article>img { width:100%; height:170px; } }
+/* Public blogs and articles, read inside the app shell.
+   Same language as the rest of Elsewhere: app tokens, no containers, hairline dividers, 4px image corners.
+   Type matches Studio's editor (titles in the brand face, Newsreader for reading), so a published
+   article looks like it did while it was written. Owners customise it from Studio: the accent palette
+   below (`--blog-tone`), covers, and CSS scoped to `.public-blog-page` and `.article-<id>`. */
 
-/* Full-page blog in the owner's design */
-.public-blog-root { --blog-tone: #315f5d; min-height: 100vh; border-top: 4px solid var(--blog-tone); color: var(--color-text-primary); background: var(--color-background); }
+.public-blog-root { --blog-tone: #315f5d; width: min(100%, 816px); padding-top: 28px; }
 .public-blog-graphite { --blog-tone: #315f5d; }
 .public-blog-stone { --blog-tone: #62685f; }
 .public-blog-olive { --blog-tone: #4c6852; }
@@ -28,22 +13,76 @@
 [data-theme='dark'] .public-blog-stone { --blog-tone: #aab1a6; }
 [data-theme='dark'] .public-blog-olive { --blog-tone: #8fb398; }
 [data-theme='dark'] .public-blog-clay { --blog-tone: #cfa798; }
-.public-blog-page > header { border-bottom-color: var(--blog-tone); }
-.public-blog-page > header a:hover { color: var(--blog-tone); }
-.public-blog-owner h1 { color: var(--blog-tone); }
-.public-blog-article { border-top-color: color-mix(in srgb, var(--blog-tone) 40%, transparent); }
-.public-blog-article h2 a { color: inherit; text-decoration: none; }
-.public-blog-article h2 a:hover { color: var(--blog-tone); text-decoration: underline; }
-.public-blog-read { color: var(--blog-tone); font-size: 12px; font-weight: 650; text-decoration: none; }
-.public-blog-read:hover { text-decoration: underline; }
-.public-blog-crumb { margin: 0 0 18px; font-size: 12px; }
-.public-blog-crumb a { color: var(--blog-tone); text-decoration: none; }
-.public-article small { color: var(--color-text-tertiary); font-size: 12px; }
-.public-article h1 { margin: 8px 0 22px; font-family: Newsreader, Georgia, serif; font-size: clamp(30px, 5vw, 46px); font-weight: 500; letter-spacing: -.02em; line-height: 1.15; }
-.public-article-cover { display: block; width: 100%; max-height: 360px; margin-bottom: 26px; object-fit: cover; }
-.public-article :is(p, li) { font-size: 16px; line-height: 1.8; }
-.public-article a { color: var(--blog-tone); }
-.public-blog-article { grid-template-columns: minmax(0, 1fr); }
-.public-blog-article.has-cover { grid-template-columns: 130px minmax(0, 1fr); }
-@media (max-width: 520px) { .public-blog-article.has-cover { grid-template-columns: 1fr; } }
 
+.public-blog-page { --st-field: var(--color-surface-soft); color: var(--color-text-primary); }
+.public-blog-page a { color: inherit; text-decoration: none; }
+.public-blog-page :focus-visible { outline: 2px solid var(--blog-tone); outline-offset: 3px; border-radius: 2px; }
+.public-blog-page img { display: block; max-width: 100%; }
+
+/* The owner's mark: their avatar, or their initial on the blog's colour. */
+.public-blog-mark { display: grid; flex: none; place-items: center; width: 24px; height: 24px; border-radius: 50%; object-fit: cover; color: #fff; background: var(--blog-tone); font-size: 11px; font-weight: 700; }
+/* Dark-theme tones are light, so the initial switches to the page colour to stay readable. */
+[data-theme='dark'] .public-blog-mark { color: var(--color-background); }
+
+/* Small grey details: date, tags, reading time, separated by a dot. */
+.public-blog-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; color: var(--color-text-tertiary); font-size: 12.5px; line-height: 1.5; }
+.public-blog-meta > * + *::before { content: '·'; margin: 0 7px; color: var(--color-text-tertiary); }
+.public-blog-meta a { color: var(--color-text-secondary); font-weight: 600; }
+.public-blog-meta a:hover { color: var(--blog-tone); }
+
+/* Blog masthead: the published form of the masthead in Studio. */
+.public-blog-cover { width: 100%; aspect-ratio: 16 / 6; margin-bottom: 26px; border-radius: 4px; object-fit: cover; }
+.public-blog-owner { display: inline-flex; align-items: center; gap: 9px; margin-bottom: 18px; color: var(--color-text-secondary); font-size: 13.5px; font-weight: 600; }
+.public-blog-owner .public-blog-mark { width: 32px; height: 32px; font-size: 13px; }
+.public-blog-owner small { color: var(--color-text-tertiary); font-size: 12.5px; font-weight: 400; }
+.public-blog-owner:hover span { text-decoration: underline; text-underline-offset: 3px; }
+.public-blog-masthead h1, .public-article-head h1 { margin: 0; font-family: var(--font-brand); font-size: clamp(32px, 4.2vw, 46px); font-weight: 700; letter-spacing: -.035em; line-height: 1.08; text-wrap: balance; }
+.public-blog-description, .public-article-dek { max-width: 62ch; margin: 12px 0 0; color: var(--color-text-secondary); font-family: var(--font-text); font-size: 20px; line-height: 1.45; }
+
+/* Article list: hairline rows; the whole row opens the article. */
+.public-blog-body { margin-top: 40px; }
+.public-blog-count { margin: 0 0 4px; color: var(--color-text-tertiary); font-size: 12.5px; }
+.public-blog-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--color-border); }
+.public-blog-article { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; align-items: start; padding: 20px 0; border-bottom: 1px solid var(--color-border); }
+.public-blog-article.has-cover { grid-template-columns: minmax(0, 1fr) 132px; }
+.public-blog-article h2 { margin: 0; font-family: var(--font-text); font-size: 23px; font-weight: 500; letter-spacing: -.01em; line-height: 1.25; }
+.public-blog-article h2 a::after { content: ''; position: absolute; inset: 0; }
+.public-blog-article:hover h2 a { color: var(--blog-tone); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.public-blog-article p { display: -webkit-box; margin: 7px 0 0; overflow: hidden; color: var(--color-text-secondary); font-size: 15px; line-height: 1.6; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.public-blog-article .public-blog-meta { margin-top: 10px; }
+.public-blog-article > img { width: 132px; aspect-ratio: 4 / 3; border-radius: 4px; object-fit: cover; }
+
+/* Article */
+.public-blog-crumb { margin-bottom: 30px; }
+.public-blog-crumb a { display: inline-flex; align-items: center; gap: 8px; color: var(--color-text-secondary); font-size: 13.5px; font-weight: 600; }
+.public-blog-crumb a:hover span { color: var(--blog-tone); }
+.public-article-head .public-blog-meta { margin-top: 18px; }
+.public-article-cover { width: 100%; max-height: 460px; margin-top: 30px; border-radius: 4px; object-fit: cover; }
+.public-article .st-prose { margin-top: 30px; }
+.public-article .st-prose a { color: var(--blog-tone); text-decoration: underline; text-underline-offset: 3px; }
+.public-article .st-prose blockquote { border-left-color: var(--blog-tone); }
+.public-article-tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 34px 0 0; padding: 0; list-style: none; }
+.public-article-tags li { padding: 4px 10px; border-radius: 999px; color: var(--color-text-secondary); background: var(--color-surface-soft); font-size: 12.5px; }
+.public-blog-page .sandboxed-html { margin-top: 30px; }
+
+.public-blog-more { margin-top: 64px; }
+.public-blog-more > h2 { margin: 0 0 12px; font-family: var(--font-brand); font-size: 18px; font-weight: 700; letter-spacing: -.02em; }
+
+/* Loading and unavailable */
+.public-blog-message { padding: 40px 0; }
+.public-blog-message h1 { margin: 0; font-size: 23px; font-weight: 700; letter-spacing: -.7px; }
+.public-blog-message p { margin: 8px 0 0; color: var(--color-text-secondary); font-size: 15px; }
+.public-blog-message a { display: inline-block; margin-top: 16px; color: var(--color-text-primary); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+@media (max-width: 650px) {
+  .public-blog-root { padding-top: 18px; }
+  .public-blog-cover { aspect-ratio: 16 / 9; }
+  .public-blog-description, .public-article-dek { font-size: 18px; }
+  .public-blog-article.has-cover { grid-template-columns: minmax(0, 1fr) 88px; gap: 14px; }
+  .public-blog-article > img { width: 88px; }
+  .public-blog-article h2 { font-size: 20px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .public-blog-article h2 a { transition: color .15s ease; }
+}

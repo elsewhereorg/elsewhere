@@ -227,8 +227,6 @@ function App() {
     <Route path="/admin/*" element={!sessionReady ? <div className="theme-root" data-theme={theme} data-animations={animationsEnabled ? 'on' : 'off'}><p className="welcome-loading" role="status">Loading account…</p></div> : currentUser?.is_staff ? <div className="theme-root" data-theme={theme} data-animations={animationsEnabled ? 'on' : 'off'}><ControlCenterPage authenticated /></div> : <Navigate to="/" replace/>} />
     <Route path="/studio/designer" element={<div className="theme-root" data-theme={theme} data-animations={animationsEnabled ? 'on' : 'off'}>{!sessionReady ? <p className="welcome-loading" role="status">Loading account…</p> : currentUser ? <ProfileDesignerPage handle={currentUser.handle}/> : <Navigate to="/login" replace/>}</div>} />
     <Route path="/studio/page" element={<div className="theme-root" data-theme={theme} data-animations={animationsEnabled ? 'on' : 'off'}>{!sessionReady ? <p className="welcome-loading" role="status">Loading account…</p> : currentUser ? <ProfilePageEditor authenticated handle={currentUser.handle}/> : <Navigate to="/login" replace/>}</div>} />
-    <Route path="/blogs/:handle/:slug" element={<div className="theme-root" data-theme={theme} data-animations={animationsEnabled ? 'on' : 'off'}><PublicBlogPage /></div>} />
-    <Route path="/blogs/:handle/:slug/:article" element={<div className="theme-root" data-theme={theme} data-animations={animationsEnabled ? 'on' : 'off'}><PublicArticlePage /></div>} />
     <Route path="/sites/:handle" element={<div className="theme-root" data-theme={theme} data-animations={animationsEnabled ? 'on' : 'off'}><PublicStudioSitePage /></div>} />
     <Route path="/login" element={<div className="theme-root" data-theme={theme} data-animations={animationsEnabled ? 'on' : 'off'}>{!sessionReady ? <p className="welcome-loading" role="status">Loading account…</p> : currentUser ? <Navigate to="/" replace/> : <LoginPage onSignIn={handleSignIn}/>}</div>} />
     <Route path="/signup" element={<div className="theme-root" data-theme={theme} data-animations={animationsEnabled ? 'on' : 'off'}><SignUpPage /></div>} />
@@ -256,6 +254,8 @@ function App() {
           <Route path="/answers" element={<AnswersPage authenticated={!!currentUser} userId={currentUser?.id ?? null} />} />
           <Route path="/answers/:id" element={<QuestionDetailPage authenticated={!!currentUser} userId={currentUser?.id ?? null} />} />
           <Route path="/blogs" element={<BlogsPage authenticated={!!currentUser} />} />
+          <Route path="/blogs/:handle/:slug" element={<PublicBlogPage />} />
+          <Route path="/blogs/:handle/:slug/:article" element={<PublicArticlePage />} />
           <Route path="/explore" element={<ExplorePage />} />
           <Route path="/profiles/:handle" element={<ProfilePage viewerId={currentUser?.id ?? null} />} />
           <Route path="/studio/pages/:handle/:slug" element={<PublicStudioPagePage/>} />
