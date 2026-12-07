@@ -367,9 +367,10 @@ class StudioAssetSerializer(serializers.ModelSerializer):
 
 class PushDeviceSerializer(serializers.ModelSerializer):
     token = serializers.RegexField(r"^Expo(nent)?PushToken\[[A-Za-z0-9_\-]{1,200}\]$", max_length=255)
+    install_id = serializers.CharField(write_only=True, min_length=32, max_length=128)
     class Meta:
         model = PushDevice
-        fields = ["token", "platform", "created_at", "last_seen_at"]
+        fields = ["token", "platform", "install_id", "created_at", "last_seen_at"]
         read_only_fields = ["created_at", "last_seen_at"]
         # Uniqueness is handled by the upsert in the view, not by rejecting a known token.
         extra_kwargs = {"token": {"validators": []}}

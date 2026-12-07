@@ -1,3 +1,4 @@
+import hashlib
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -10,6 +11,9 @@ from .tasks import send_push_for_notification
 
 TOKEN = "ExponentPushToken[abc123]"
 OTHER_TOKEN = "ExpoPushToken[xyz789]"
+INSTALL = "install-" + "a" * 32
+OTHER_INSTALL = "install-" + "b" * 32
+INSTALL_HASH = hashlib.sha256(INSTALL.encode()).hexdigest()
 
 
 def ok_tickets(messages):
@@ -22,33 +26,50 @@ class PushDeviceApiTests(APITestCase):
         self.alice = User.objects.create_user(username="push-alice", email="alice@example.test", handle="pushalice", password="a-long-test-password")
         self.bob = User.objects.create_user(username="push-bob", email="bob@example.test", handle="pushbob", password="a-long-test-password")
 
+    def register(self, token=TOKEN, platform="ios", install_id=INSTALL):
+        return self.client.post("/api/v1/push-devices/", {"token": token, "platform": platform, "install_id": install_id}, format="json")
+
     def test_requires_authentication(self):
-        response = self.client.post("/api/v1/push-devices/", {"token": TOKEN, "platform": "ios"}, format="json")
+        response = self.register()
         self.assertIn(response.status_code, (401, 403))
 
-    def test_register_is_an_upsert_that_moves_the_token_to_the_new_user(self):
+    def test_same_install_can_reregister_and_hand_the_token_to_the_next_account(self):
         self.client.force_authenticate(self.alice)
-        first = self.client.post("/api/v1/push-devices/", {"token": TOKEN, "platform": "ios"}, format="json")
+        first = self.register()
         self.assertEqual(first.status_code, 201)
-        again = self.client.post("/api/v1/push-devices/", {"token": TOKEN, "platform": "ios"}, format="json")
-        self.assertEqual(again.status_code, 200)
+        self.assertNotIn("install_id", first.data)
+        self.assertEqual(self.register().status_code, 200)
         self.client.force_authenticate(self.bob)
-        moved = self.client.post("/api/v1/push-devices/", {"token": TOKEN, "platform": "android"}, format="json")
+        moved = self.register(platform="android")
         self.assertEqual(moved.status_code, 200)
         device = PushDevice.objects.get(token=TOKEN)
         self.assertEqual(device.user, self.bob)
         self.assertEqual(device.platform, "android")
         self.assertEqual(PushDevice.objects.count(), 1)
+        self.assertNotEqual(device.install_secret_hash, INSTALL)
+
+    def test_a_known_token_cannot_be_taken_over_from_another_install(self):
+        self.client.force_authenticate(self.alice)
+        self.register()
+        self.client.force_authenticate(self.bob)
+        hijack = self.register(install_id=OTHER_INSTALL)
+        self.assertEqual(hijack.status_code, 409)
+        self.assertEqual(PushDevice.objects.get(token=TOKEN).user, self.alice)
+
+    def test_install_id_is_required_and_must_be_long(self):
+        self.client.force_authenticate(self.alice)
+        missing = self.client.post("/api/v1/push-devices/", {"token": TOKEN, "platform": "ios"}, format="json")
+        self.assertEqual(missing.status_code, 400)
+        self.assertEqual(self.register(install_id="short").status_code, 400)
 
     def test_rejects_tokens_that_are_not_expo_tokens(self):
         self.client.force_authenticate(self.alice)
         for bad in ["not-a-token", "ExponentPushToken[]", "ExponentPushToken[a/b]"]:
-            response = self.client.post("/api/v1/push-devices/", {"token": bad, "platform": "ios"}, format="json")
-            self.assertEqual(response.status_code, 400, bad)
+            self.assertEqual(self.register(token=bad).status_code, 400, bad)
 
     def test_users_only_see_and_delete_their_own_devices(self):
-        PushDevice.objects.create(user=self.alice, token=TOKEN, platform="ios")
-        PushDevice.objects.create(user=self.bob, token=OTHER_TOKEN, platform="android")
+        PushDevice.objects.create(user=self.alice, token=TOKEN, platform="ios", install_secret_hash=INSTALL_HASH)
+        PushDevice.objects.create(user=self.bob, token=OTHER_TOKEN, platform="android", install_secret_hash=INSTALL_HASH)
         self.client.force_authenticate(self.bob)
         listed = self.client.get("/api/v1/push-devices/")
         self.assertEqual([item["token"] for item in listed.data["results"]], [OTHER_TOKEN])
@@ -64,7 +85,7 @@ class PushDeliveryTests(APITestCase):
         User = get_user_model()
         self.alice = User.objects.create_user(username="deliver-alice", email="da@example.test", handle="deliveralice", password="a-long-test-password")
         self.bob = User.objects.create_user(username="deliver-bob", email="db@example.test", handle="deliverbob", password="a-long-test-password")
-        self.device = PushDevice.objects.create(user=self.alice, token=TOKEN, platform="ios")
+        self.device = PushDevice.objects.create(user=self.alice, token=TOKEN, platform="ios", install_secret_hash=INSTALL_HASH)
 
     def notify(self, **overrides):
         fields = {"recipient": self.alice, "actor": self.bob, "kind": "like", "message": "@deliverbob liked your post", "target_type": "post", "target_id": "7"}
@@ -111,6 +132,12 @@ class PushDeliveryTests(APITestCase):
         self.notify()
         post.assert_not_called()
 
+    def test_deactivated_accounts_get_no_push(self, post):
+        self.alice.is_active = False
+        self.alice.save()
+        self.notify()
+        post.assert_not_called()
+
     def test_disabled_push_sends_nothing(self, post):
         with override_settings(PUSH_ENABLED=False):
             notification = self.notify()
@@ -118,6 +145,6 @@ class PushDeliveryTests(APITestCase):
         post.assert_not_called()
 
     def test_large_device_lists_are_batched(self, post):
-        PushDevice.objects.bulk_create([PushDevice(user=self.alice, token=f"ExpoPushToken[t{i}]", platform="android") for i in range(150)])
+        PushDevice.objects.bulk_create([PushDevice(user=self.alice, token=f"ExpoPushToken[t{i}]", platform="android", install_secret_hash=INSTALL_HASH) for i in range(150)])
         self.notify()
         self.assertEqual([len(call.args[0]) for call in post.call_args_list], [100, 51])

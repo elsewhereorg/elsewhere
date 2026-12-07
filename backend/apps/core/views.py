@@ -1,4 +1,8 @@
+import hashlib
+import hmac
+
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import generics, permissions, status
 from rest_framework.decorators import action
@@ -171,9 +175,19 @@ class PushDeviceViewSet(ModelViewSet):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        # A token belongs to one physical install; if someone else signed in there before, it moves to this user.
-        device, created = PushDevice.objects.update_or_create(
-            token=serializer.validated_data["token"],
-            defaults={"user": request.user, "platform": serializer.validated_data["platform"], "disabled_at": None},
-        )
-        return Response(self.get_serializer(device).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+        data = serializer.validated_data
+        secret_hash = hashlib.sha256(data["install_id"].encode()).hexdigest()
+        with transaction.atomic():
+            device = PushDevice.objects.select_for_update().filter(token=data["token"]).first()
+            if device is None:
+                device = PushDevice.objects.create(user=request.user, token=data["token"], platform=data["platform"], install_secret_hash=secret_hash)
+                return Response(self.get_serializer(device).data, status=status.HTTP_201_CREATED)
+            # A token can only move between accounts from the install that first registered it,
+            # so knowing someone's push token is not enough to take over their notifications.
+            if not hmac.compare_digest(device.install_secret_hash, secret_hash):
+                return Response({"detail": "This push token is registered to another installation."}, status=status.HTTP_409_CONFLICT)
+            device.user = request.user
+            device.platform = data["platform"]
+            device.disabled_at = None
+            device.save()
+        return Response(self.get_serializer(device).data, status=status.HTTP_200_OK)

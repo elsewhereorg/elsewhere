@@ -53,6 +53,8 @@ def send_push_for_notification(self, notification_id):
     if notification is None or notification.read_at is not None:
         return 0
     recipient = notification.recipient
+    if not recipient.is_active:
+        return 0
     if actor_is_hidden(recipient, notification.actor_id):
         return 0
     devices = list(PushDevice.objects.filter(user=recipient, disabled_at__isnull=True))

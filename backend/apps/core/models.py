@@ -67,6 +67,8 @@ class PushDevice(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="push_devices")
     token = models.CharField(max_length=255, unique=True)
     platform = models.CharField(max_length=10, choices=Platform.choices)
+    # SHA-256 of a random secret the app generates once per install. Moving a token to another account needs the same secret.
+    install_secret_hash = models.CharField(max_length=64)
     created_at = models.DateTimeField(auto_now_add=True)
     last_seen_at = models.DateTimeField(auto_now=True)
     disabled_at = models.DateTimeField(null=True, blank=True)
