@@ -191,3 +191,8 @@ class PushDeviceViewSet(ModelViewSet):
             device.disabled_at = None
             device.save()
         return Response(self.get_serializer(device).data, status=status.HTTP_200_OK)
+    def perform_destroy(self, instance):
+        # Sign-out disables the device instead of deleting it, so the token stays bound to this
+        # install's secret and cannot be claimed by someone else before the owner signs in again.
+        instance.disabled_at = timezone.now()
+        instance.save(update_fields=["disabled_at"])

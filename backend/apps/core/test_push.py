@@ -76,7 +76,18 @@ class PushDeviceApiTests(APITestCase):
         self.assertEqual(self.client.delete(f"/api/v1/push-devices/{TOKEN}/").status_code, 404)
         self.assertTrue(PushDevice.objects.filter(token=TOKEN).exists())
         self.assertEqual(self.client.delete(f"/api/v1/push-devices/{OTHER_TOKEN}/").status_code, 204)
-        self.assertFalse(PushDevice.objects.filter(token=OTHER_TOKEN).exists())
+        self.assertIsNotNone(PushDevice.objects.get(token=OTHER_TOKEN).disabled_at)
+        self.assertEqual(self.client.get("/api/v1/push-devices/").data["results"], [])
+
+    def test_signed_out_token_stays_bound_to_its_install(self):
+        self.client.force_authenticate(self.alice)
+        self.register()
+        self.client.delete(f"/api/v1/push-devices/{TOKEN}/")
+        self.client.force_authenticate(self.bob)
+        self.assertEqual(self.register(install_id=OTHER_INSTALL).status_code, 409)
+        self.client.force_authenticate(self.alice)
+        self.assertEqual(self.register().status_code, 200)
+        self.assertIsNone(PushDevice.objects.get(token=TOKEN).disabled_at)
 
 
 @mock.patch("apps.core.tasks._post_to_expo", side_effect=ok_tickets)
