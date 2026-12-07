@@ -249,13 +249,13 @@ a.quoted-post:hover { border-color: var(--color-border-strong); background: var(
 .quoted-post-author img, .quoted-post-initial { width: 20px; height: 20px; flex: none; border-radius: 50%; object-fit: cover; }
 .quoted-post-initial { display: grid; place-items: center; color: var(--color-accent-foreground); background: var(--color-accent); font-size: 10px; font-weight: 700; }
 .quoted-post-author small { overflow: hidden; color: var(--color-text-tertiary); text-overflow: ellipsis; white-space: nowrap; }
-.quoted-post-body { font-size: 14px; line-height: 1.5; }
+.quoted-post-body { font-family: var(--font-text); font-size: 15px; line-height: 1.5; }
 .quoted-post-body p { margin: 0; }
 .composer-quote { position: relative; margin: 2px 0 8px; }
 .composer-quote .quoted-post { margin-top: 0; }
 .composer-quote-remove { position: absolute; top: 8px; right: 8px; padding: 3px 9px; border: 1px solid var(--color-border); border-radius: 999px; color: var(--color-text-secondary); background: var(--color-surface-raised); font: 550 11.5px/1.4 var(--font-ui); cursor: pointer; }
 .repost-control { position: relative; display: inline-flex; }
-.post-action.reposted, .post-detail-actions .reposted { color: var(--color-route, var(--color-accent-strong)); }
+.post-action.reposted, .post-detail-actions .reposted { color: var(--color-success); }
 .post-action:disabled { opacity: .45; cursor: not-allowed; }
 .repost-menu { position: absolute; z-index: 12; top: calc(100% + 5px); left: 0; display: grid; width: 168px; padding: 5px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface-raised); box-shadow: 0 12px 30px rgb(0 0 0 / 18%); }
 .repost-menu button { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; padding: 7px 9px; border: 0; border-radius: 6px; color: var(--color-text-primary); background: transparent; text-align: left; font: 500 13px/1.2 var(--font-ui); cursor: pointer; }

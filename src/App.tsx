@@ -9,10 +9,11 @@ import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, usePa
 import { useDismiss } from './lib/useDismiss'
 import { MomentsPage } from './Moments'
 import { StoriesPage } from './Stories'
-import { AnswersPage, AppealPage, BlogsPage, ControlCenterPage, DiscussionsPage, ExplorePage, MessagesPage, NotFoundPage, PostDetailPage, ProfilePage, ProfilePageEditor, PublicStudioPagePage, PublicStudioSitePage, WelcomePage, WorldsPage } from './Experiences'
+import { AnswersPage, AppealPage, BlogsPage, DiscussionsPage, ExplorePage, MessagesPage, NotFoundPage, PostDetailPage, ProfilePage, ProfilePageEditor, PublicStudioPagePage, PublicStudioSitePage, WelcomePage, WorldsPage } from './Experiences'
 import { PublicArticlePage, PublicBlogPage, StudioPage } from './Studio'
 import { DiscussionDetailPage, QuestionDetailPage } from './Threads'
 import { WorldPage } from './WorldPage'
+import { ControlCenter } from './admin/ControlCenter'
 import { ProfileDesignerPage } from './ProfileDesigner'
 import { apiRequest, apiRequestAllPages, confirmPasswordReset, registerAccount, restoreSession, signIn, signOut as endSession, verifyEmail, type APIError, type CurrentUser } from './lib/api'
 import './App.css'
@@ -256,7 +257,7 @@ function App() {
   }
 
   return <Routes>
-    <Route path="/admin/*" element={!sessionReady ? <div className="theme-root" data-theme={theme} data-animations={animationsEnabled ? 'on' : 'off'}><p className="welcome-loading" role="status">Loading account…</p></div> : currentUser?.is_staff ? <div className="theme-root" data-theme={theme} data-animations={animationsEnabled ? 'on' : 'off'}><ControlCenterPage authenticated /></div> : <Navigate to="/" replace/>} />
+    <Route path="/admin/*" element={!sessionReady ? <div className="theme-root" data-theme={theme} data-animations={animationsEnabled ? 'on' : 'off'}><p className="welcome-loading" role="status">Loading account…</p></div> : currentUser?.is_staff ? <div className="theme-root" data-theme={theme} data-animations={animationsEnabled ? 'on' : 'off'}><ControlCenter/></div> : <Navigate to="/" replace/>} />
     <Route path="/studio/designer" element={<div className="theme-root" data-theme={theme} data-animations={animationsEnabled ? 'on' : 'off'}>{!sessionReady ? <p className="welcome-loading" role="status">Loading account…</p> : currentUser ? <ProfileDesignerPage handle={currentUser.handle}/> : <Navigate to="/login" replace/>}</div>} />
     <Route path="/studio/page" element={<div className="theme-root" data-theme={theme} data-animations={animationsEnabled ? 'on' : 'off'}>{!sessionReady ? <p className="welcome-loading" role="status">Loading account…</p> : currentUser ? <ProfilePageEditor authenticated handle={currentUser.handle}/> : <Navigate to="/login" replace/>}</div>} />
     <Route path="/sites/:handle" element={<div className="theme-root" data-theme={theme} data-animations={animationsEnabled ? 'on' : 'off'}><PublicStudioSitePage /></div>} />

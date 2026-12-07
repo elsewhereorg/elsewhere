@@ -15,7 +15,7 @@ export function QuotedPost({ post, linked = true }: { post: SharedPost['reposted
   if (isUnavailable(post)) return <div className="quoted-post unavailable">This post is unavailable.</div>
   const inner = <>
     <span className="quoted-post-author">{post.author.avatar ? <img src={post.author.avatar} alt=""/> : <span className="quoted-post-initial">{(post.author.display_name || post.author.handle).slice(0, 1).toUpperCase()}</span>}<strong>{post.author.display_name || post.author.handle}</strong><small>@{post.author.handle}</small></span>
-    <PostBody className="quoted-post-body" value={post.body.length > 600 ? `${post.body.slice(0, 600)}…` : post.body}/>
+    <PostBody className="quoted-post-body" mentions={!linked} value={post.body.length > 600 ? `${post.body.slice(0, 600)}…` : post.body}/>
   </>
   return linked
     ? <Link className="quoted-post" to={`/posts/${post.id}`} onClick={event => event.stopPropagation()}>{inner}</Link>
