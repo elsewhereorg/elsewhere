@@ -3,7 +3,7 @@ from drf_spectacular.utils import extend_schema_field
 from django.db.models import Q
 from django.utils import timezone
 from .customization import validate_canvas, validate_custom_css, validate_custom_html, validate_design
-from .models import InstanceSettings, Notification, StudioAsset, StudioPage, StudioSite
+from .models import InstanceSettings, Notification, PushDevice, StudioAsset, StudioPage, StudioSite
 
 class HealthSerializer(serializers.Serializer):
     status = serializers.CharField()
@@ -363,3 +363,13 @@ class StudioAssetSerializer(serializers.ModelSerializer):
         validated_data.setdefault("name", uploaded.name[:180])
         validated_data["media_type"] = self._validated_media_type
         return super().create(validated_data)
+
+
+class PushDeviceSerializer(serializers.ModelSerializer):
+    token = serializers.RegexField(r"^Expo(nent)?PushToken\[[A-Za-z0-9_\-]{1,200}\]$", max_length=255)
+    class Meta:
+        model = PushDevice
+        fields = ["token", "platform", "created_at", "last_seen_at"]
+        read_only_fields = ["created_at", "last_seen_at"]
+        # Uniqueness is handled by the upsert in the view, not by rejecting a known token.
+        extra_kwargs = {"token": {"validators": []}}

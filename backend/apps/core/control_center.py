@@ -1,3 +1,4 @@
+from django.conf import settings as django_settings
 from django.contrib.auth import get_user_model
 from rest_framework import permissions, status
 from rest_framework import serializers
@@ -10,7 +11,7 @@ from apps.communities.models import World
 from apps.federation.models import Delivery, RemoteInstance
 from apps.messaging.models import Conversation, Message
 from apps.publishing.models import BlogArticle, Post
-from .models import AuditEvent, InstanceSettings
+from .models import AuditEvent, InstanceSettings, PushDevice
 
 
 class ControlCenterPermission(permissions.BasePermission):
@@ -21,6 +22,7 @@ class ControlCenterPermission(permissions.BasePermission):
 class ControlCenterOverviewSerializer(serializers.Serializer):
     instance = serializers.DictField()
     counts = serializers.DictField()
+    push = serializers.DictField()
 
 
 class ControlCenterAuditEventSerializer(serializers.Serializer):
@@ -56,7 +58,8 @@ class ControlCenterOverviewView(APIView):
         settings = InstanceSettings.current()
         return Response({
             "instance": {"name": settings.name, "description": settings.description, "maintenance_mode": settings.maintenance_mode, "external_api_enabled": settings.external_api_enabled, "third_party_registration_enabled": settings.third_party_registration_enabled},
-            "counts": {"members": get_user_model().objects.count(), "posts": Post.objects.count(), "blogs": BlogArticle.objects.count(), "worlds": World.objects.count(), "conversations": Conversation.objects.count(), "messages": Message.objects.count(), "remote_instances": RemoteInstance.objects.count(), "pending_deliveries": Delivery.objects.filter(delivered_at__isnull=True).count()},
+            "counts": {"members": get_user_model().objects.count(), "posts": Post.objects.count(), "blogs": BlogArticle.objects.count(), "worlds": World.objects.count(), "conversations": Conversation.objects.count(), "messages": Message.objects.count(), "remote_instances": RemoteInstance.objects.count(), "pending_deliveries": Delivery.objects.filter(delivered_at__isnull=True).count(), "push_devices": PushDevice.objects.filter(disabled_at__isnull=True).count()},
+            "push": {"enabled": django_settings.PUSH_ENABLED},
         })
 
 

@@ -5,8 +5,9 @@ from rest_framework.decorators import action
 from rest_framework.viewsets import ModelViewSet
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .models import AuditEvent, InstanceSettings, Notification, StudioAsset, StudioPage, StudioSite
-from .serializers import HealthSerializer, InstanceSettingsSerializer, NotificationSerializer, PublicStudioSiteSerializer, StudioAssetSerializer, StudioPageSerializer, StudioSiteSerializer
+from .models import AuditEvent, InstanceSettings, Notification, PushDevice, StudioAsset, StudioPage, StudioSite
+from .notifications import hidden_actor_ids
+from .serializers import PushDeviceSerializer, HealthSerializer, InstanceSettingsSerializer, NotificationSerializer, PublicStudioSiteSerializer, StudioAssetSerializer, StudioPageSerializer, StudioSiteSerializer
 
 class HealthView(APIView):
     serializer_class = HealthSerializer
@@ -43,11 +44,7 @@ class NotificationViewSet(ModelViewSet):
         if getattr(self, "swagger_fake_view", False):
             return Notification.objects.none()
         qs = Notification.objects.filter(recipient=self.request.user).select_related("actor")
-        from apps.moderation.models import UserRelation
-        blocked_by_me = UserRelation.objects.filter(owner=self.request.user, kind=UserRelation.Kind.BLOCK).values_list("target_id", flat=True)
-        blocked_me = UserRelation.objects.filter(target=self.request.user, kind=UserRelation.Kind.BLOCK).values_list("owner_id", flat=True)
-        muted_by_me = UserRelation.objects.filter(owner=self.request.user, kind=UserRelation.Kind.MUTE).values_list("target_id", flat=True)
-        return qs.exclude(actor_id__in=blocked_by_me).exclude(actor_id__in=blocked_me).exclude(actor_id__in=muted_by_me)
+        return qs.exclude(actor_id__in=hidden_actor_ids(self.request.user))
     def create(self, request, *args, **kwargs):
         return Response({"detail": "Notifications are created by platform activity."}, status=status.HTTP_405_METHOD_NOT_ALLOWED)
     @action(detail=True, methods=["post"])
@@ -158,3 +155,25 @@ class StudioPublicPageView(generics.GenericAPIView):
         if page is None:
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
         return Response(self.get_serializer(page).data)
+
+
+class PushDeviceViewSet(ModelViewSet):
+    """Register or remove this device's Expo push token. Users only ever see their own devices."""
+    serializer_class = PushDeviceSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    http_method_names = ["get", "post", "delete", "head", "options"]
+    lookup_field = "token"
+    lookup_value_regex = r"[^/]+"
+    def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return PushDevice.objects.none()
+        return PushDevice.objects.filter(user=self.request.user, disabled_at__isnull=True)
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        # A token belongs to one physical install; if someone else signed in there before, it moves to this user.
+        device, created = PushDevice.objects.update_or_create(
+            token=serializer.validated_data["token"],
+            defaults={"user": request.user, "platform": serializer.validated_data["platform"], "disabled_at": None},
+        )
+        return Response(self.get_serializer(device).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)

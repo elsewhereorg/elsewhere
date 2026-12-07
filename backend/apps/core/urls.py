@@ -1,10 +1,11 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
-from .views import NotificationViewSet, PublicStudioSiteView, StudioAssetViewSet, StudioPageViewSet, StudioPublicPageView, StudioSiteView
+from .views import NotificationViewSet, PushDeviceViewSet, PublicStudioSiteView, StudioAssetViewSet, StudioPageViewSet, StudioPublicPageView, StudioSiteView
 from .control_center_management import MembersView, MemberDetailView, WorldRolesView, StorageStatusView
 
 router = DefaultRouter()
 router.register("notifications", NotificationViewSet, basename="notification")
+router.register("push-devices", PushDeviceViewSet, basename="push-device")
 router.register("studio/pages", StudioPageViewSet, basename="studio-page")
 router.register("studio/assets", StudioAssetViewSet, basename="studio-asset")
 
