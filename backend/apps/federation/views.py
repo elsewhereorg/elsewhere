@@ -24,7 +24,6 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from .models import Follow, Activity, RemoteInstance, RemoteFollow
 from .serializers import FollowSerializer
-from apps.core.models import Notification
 
 class NodeInfoSerializer(serializers.Serializer):
     version = serializers.CharField()
@@ -236,7 +235,8 @@ class FollowViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("A follow cannot be created while either account has blocked the other.")
         follow = serializer.save(follower=self.request.user, accepted=target.is_discoverable)
         if follow.follower_id != follow.following_id:
-            Notification.objects.create(
+            from apps.core.notifications import notify
+            notify(
                 recipient=follow.following,
                 actor=follow.follower,
                 kind="follow",
@@ -269,7 +269,8 @@ class FollowViewSet(viewsets.ModelViewSet):
         if not follow.accepted:
             follow.accepted = True
             follow.save(update_fields=["accepted"])
-            Notification.objects.create(recipient=follow.follower, actor=request.user, kind="follow", message=f"@{request.user.handle} accepted your follow request", target_type="profile", target_id=str(request.user.pk))
+            from apps.core.notifications import notify
+            notify(recipient=follow.follower, actor=request.user, kind="follow", message=f"@{request.user.handle} accepted your follow request", target_type="profile", target_id=str(request.user.pk))
         return Response(FollowSerializer(follow).data)
 
     @action(detail=True, methods=["post"], url_path="reject")

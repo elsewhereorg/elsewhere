@@ -78,9 +78,9 @@ class MessageViewSet(viewsets.ModelViewSet):
         message = serializer.save(sender=self.request.user)
         from django.utils import timezone
         Conversation.objects.filter(pk=conversation.pk).update(updated_at=timezone.now())
-        from apps.core.models import Notification
+        from apps.core.notifications import notify
         for recipient in conversation.participants.exclude(pk=self.request.user.pk):
-            Notification.objects.create(recipient=recipient, actor=self.request.user, kind="message", message=f"@{self.request.user.handle} sent you a message", target_type="conversation", target_id=str(conversation.pk))
+            notify(recipient=recipient, actor=self.request.user, kind="message", message=f"@{self.request.user.handle} sent you a message", target_type="conversation", target_id=str(conversation.pk))
         try:
             from asgiref.sync import async_to_sync
             from channels.layers import get_channel_layer

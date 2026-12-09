@@ -31,6 +31,7 @@ class User(AbstractUser):
     website = models.URLField(blank=True)
     is_discoverable = models.BooleanField(default=True)
     animations_enabled = models.BooleanField(default=True)
+    notification_preferences = models.JSONField(default=dict, blank=True)
     onboarding_completed = models.BooleanField(default=False)
     email_verified = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)

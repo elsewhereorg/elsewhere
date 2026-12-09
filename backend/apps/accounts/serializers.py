@@ -34,9 +34,16 @@ class UserSerializer(serializers.ModelSerializer):
 class CurrentUserSerializer(UserSerializer):
     onboarding_completed = serializers.BooleanField(read_only=True)
     is_staff = serializers.BooleanField(read_only=True)
+    notification_preferences = serializers.JSONField(required=False)
+
+    def validate_notification_preferences(self, value):
+        allowed = {"social", "mentions", "worlds", "moderation"}
+        if not isinstance(value, dict) or set(value) - allowed or any(not isinstance(enabled, bool) for enabled in value.values()):
+            raise serializers.ValidationError("Choose notification preferences using supported categories and boolean values.")
+        return value
 
     class Meta(UserSerializer.Meta):
-        fields = UserSerializer.Meta.fields + ["onboarding_completed", "is_staff"]
+        fields = UserSerializer.Meta.fields + ["onboarding_completed", "is_staff", "notification_preferences"]
 
 class PublicProfileSerializer(serializers.ModelSerializer):
     follower_count = serializers.IntegerField(source="followers.count", read_only=True)

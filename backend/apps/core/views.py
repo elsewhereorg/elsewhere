@@ -44,7 +44,7 @@ class InstanceSettingsView(generics.GenericAPIView):
 class NotificationViewSet(ModelViewSet):
     serializer_class = NotificationSerializer
     permission_classes = [permissions.IsAuthenticated]
-    http_method_names = ["get", "post", "head", "options"]
+    http_method_names = ["get", "post", "delete", "head", "options"]
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return Notification.objects.none()
@@ -52,6 +52,9 @@ class NotificationViewSet(ModelViewSet):
         return qs.exclude(actor_id__in=hidden_actor_ids(self.request.user))
     def create(self, request, *args, **kwargs):
         return Response({"detail": "Notifications are created by platform activity."}, status=status.HTTP_405_METHOD_NOT_ALLOWED)
+    def destroy(self, request, *args, **kwargs):
+        self.get_object().delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
     @action(detail=True, methods=["post"])
     def read(self, request, pk=None):
         notification = self.get_object()

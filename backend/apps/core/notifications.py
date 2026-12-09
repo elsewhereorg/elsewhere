@@ -21,6 +21,26 @@ MENTION_RE = re.compile(r"(?<![\w@/.])@([A-Za-z0-9_-]{1,30})")
 MAX_MENTIONS = 10
 
 
+def notification_category(kind):
+    if kind in {"mention"}:
+        return "mentions"
+    if kind in {"announcement", "world_role", "world_invite", "event"}:
+        return "worlds"
+    if kind in {"moderation"}:
+        return "moderation"
+    if kind in {"password_reset", "password_reset_approved", "security"}:
+        return "system"
+    return "social"
+
+
+def notifications_enabled(recipient, kind):
+    category = notification_category(kind)
+    if category == "system":
+        return True
+    preferences = recipient.notification_preferences or {}
+    return preferences.get(category, True) is not False
+
+
 def mentioned_handles(text):
     """Distinct handles mentioned in text, in order of first appearance, capped to stop notification spam."""
     seen = []
@@ -49,7 +69,7 @@ def notify_mentions(*, actor, text, message, target_type, target_id, can_view, s
     candidates = get_user_model().objects.filter(handle__in=handles, is_active=True).exclude(pk=actor.pk).exclude(pk__in=list(skip_ids))
     notified = []
     for user in candidates:
-        if actor.pk in hidden_actor_ids(user) or not can_view(user):
+        if actor.pk in hidden_actor_ids(user) or not can_view(user) or not notifications_enabled(user, "mention"):
             continue
         Notification.objects.create(recipient=user, actor=actor, kind="mention", message=message, target_type=target_type, target_id=str(target_id))
         notified.append(user)
@@ -60,8 +80,24 @@ def notify(*, recipient, actor, kind, message, target_type="", target_id=""):
     """Create a notification unless the recipient is the actor or has hidden the actor."""
     from .models import Notification
 
-    if recipient is None or (actor is not None and recipient.pk == actor.pk):
+    if recipient is None or (actor is not None and recipient.pk == actor.pk) or not notifications_enabled(recipient, kind):
         return None
     if actor is not None and actor_is_hidden(recipient, actor.pk):
         return None
     return Notification.objects.create(recipient=recipient, actor=actor, kind=kind, message=message, target_type=target_type, target_id=str(target_id))
+
+
+def notify_once(*, recipient, actor, kind, message, target_type="", target_id=""):
+    """Create one activity notification per actor and target, respecting privacy preferences."""
+    from .models import Notification
+
+    if recipient is None or (actor is not None and recipient.pk == actor.pk) or not notifications_enabled(recipient, kind):
+        return None
+    if actor is not None and actor_is_hidden(recipient, actor.pk):
+        return None
+    notification, _ = Notification.objects.get_or_create(
+        recipient=recipient, actor=actor, kind=kind,
+        target_type=target_type, target_id=str(target_id),
+        defaults={"message": message},
+    )
+    return notification
