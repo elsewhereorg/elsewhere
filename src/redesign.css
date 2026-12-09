@@ -236,6 +236,48 @@ body { font-size: 14px; }
 }
 .home-page .compose-plus { color: var(--color-background); }
 
+/* Keep the Home feed inside the viewport. These rules intentionally follow
+   the scale pass above, which otherwise reintroduces the desktop columns
+   after the earlier mobile breakpoint has already run. */
+@media (max-width: 1050px) {
+  .home-layout.home-page {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    width: 100%;
+    max-width: 760px;
+  }
+  .home-context-column { display: none; }
+}
+
+@media (max-width: 650px) {
+  .home-layout.home-page {
+    max-width: none;
+    padding-right: 17px;
+    padding-left: 17px;
+  }
+  .home-feed-heading { padding: 16px 0 10px; }
+  .home-feed-heading h1 { font-size: clamp(30px, 9vw, 38px); }
+  .home-timeline-tabs { gap: 0; }
+  .home-timeline-tabs button { flex: 1 1 0; min-width: 0; min-height: 46px; font-size: 14px; }
+  .home-page .quick-compose { gap: 10px; min-width: 0; padding: 13px 0; font-size: 15px; }
+  .home-composer { gap: 10px; min-width: 0; padding: 14px 0 18px; }
+  .home-composer-fields { min-width: 0; }
+  .home-composer textarea { min-height: 82px; font-size: 16px; }
+  .home-composer-footer { align-items: flex-start; flex-direction: column; gap: 10px; font-size: 11px; }
+  .home-composer-footer > div { align-self: flex-end; }
+  .home-page .post-card { min-width: 0; padding: 16px 0 20px; }
+  .home-page .post-header { min-width: 0; gap: 9px; }
+  .home-page .post-author { min-width: 0; }
+  .home-page .post-author > span { overflow-wrap: anywhere; }
+  .home-page .post-content-link,
+  .home-page .post-actions,
+  .post-inline-editor { margin-left: 0; }
+  .home-page .post-actions { justify-content: space-between; gap: 10px; }
+  .home-page .post-action { gap: 5px; font-size: 12px; }
+  .home-page .post-action svg { width: 16px; height: 16px; }
+  .home-page .post-card::before { display: none; }
+}
+
 /* ---------------------------------------------------------- reposts, quotes, mentions */
 .mention { color: var(--color-accent-strong); font-weight: 550; text-decoration: none; }
 .mention:hover { text-decoration: underline; text-underline-offset: 2px; }

@@ -1,16 +1,69 @@
 from django.db.models import Case, Count, Exists, IntegerField, OuterRef, Q, Subquery, Value, When
 from django.db.models.functions import Coalesce
+from django.contrib.auth import get_user_model
 from django.http import Http404
 from django.utils import timezone
 from datetime import timedelta
-from rest_framework import generics, permissions, viewsets
+from rest_framework import generics, permissions, status, viewsets
+from rest_framework.views import APIView
 from rest_framework.exceptions import NotAuthenticated, ValidationError, PermissionDenied
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from apps.core.models import Notification
-from .models import ArticleComment, Post, Moment, MomentComment, MomentLike, MomentView, BlogArticle, BlogProfile, PostReaction, PostBookmark
-from apps.core.notifications import notify, notify_mentions
+from .models import ArticleComment, Post, Moment, MomentComment, MomentLike, MomentView, BlogArticle, BlogProfile, PostReaction, PostBookmark, RecommendationControl
+from apps.core.notifications import notify, notify_mentions, notify_once
 from .serializers import ArticleCommentSerializer, post_is_shareable, viewer_hidden_author_ids, PostSerializer, MomentSerializer, MomentAuthorSerializer, MomentCommentSerializer, BlogArticleSerializer, BlogProfileSerializer
+from .recommendations import rank_for_user
+
+
+class RecommendationControlView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        controls = RecommendationControl.objects.filter(user=request.user).select_related("target_author")
+        return Response({"results": [{
+            "id": item.pk, "kind": item.kind, "post": item.post_id, "moment": item.moment_id,
+            "author": item.target_author_id, "topic": item.topic, "created_at": item.created_at,
+        } for item in controls]})
+
+    def post(self, request):
+        kind = request.data.get("kind")
+        if kind not in RecommendationControl.Kind.values:
+            raise ValidationError({"kind": "Choose not_interested, hide_author, or mute_topic."})
+        values = {"user": request.user, "kind": kind}
+        if kind == RecommendationControl.Kind.NOT_INTERESTED:
+            post_id, moment_id = request.data.get("post"), request.data.get("moment")
+            if bool(post_id) == bool(moment_id):
+                raise ValidationError({"detail": "Choose exactly one post or Moment."})
+            if post_id:
+                post = Post.objects.filter(pk=post_id, visibility=Post.Visibility.PUBLIC).first()
+                if not post or post.author_id == request.user.id:
+                    raise ValidationError({"post": "That post cannot be added to recommendation feedback."})
+                values["post"] = post
+            else:
+                moment = Moment.objects.filter(pk=moment_id, kind="post", visibility=Moment.Visibility.PUBLIC).first()
+                if not moment or moment.author_id == request.user.id:
+                    raise ValidationError({"moment": "That Moment cannot be added to recommendation feedback."})
+                values["moment"] = moment
+        elif kind == RecommendationControl.Kind.HIDE_AUTHOR:
+            author = get_user_model().objects.filter(pk=request.data.get("author"), is_active=True).first()
+            if not author or author.pk == request.user.pk:
+                raise ValidationError({"author": "Choose another active account."})
+            values["target_author"] = author
+        else:
+            topic = request.data.get("topic", "")
+            if not isinstance(topic, str) or not 2 <= len(topic.strip()) <= 60:
+                raise ValidationError({"topic": "Enter a topic between 2 and 60 characters."})
+            values["topic"] = topic.strip().lstrip("#").casefold()
+            if len(values["topic"]) < 2:
+                raise ValidationError({"topic": "Enter a topic between 2 and 60 characters."})
+        control, _ = RecommendationControl.objects.get_or_create(**values)
+        return Response({"id": control.pk, "kind": control.kind, "topic": control.topic}, status=status.HTTP_201_CREATED)
+
+    def delete(self, request, pk):
+        deleted, _ = RecommendationControl.objects.filter(pk=pk, user=request.user).delete()
+        if not deleted:
+            raise Http404
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 class ExternalPostViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = Post.objects.filter(
@@ -128,9 +181,34 @@ class PostViewSet(viewsets.ModelViewSet):
         if timeline == "following":
             from apps.federation.models import Follow
             following_ids = Follow.objects.filter(follower=request.user, accepted=True).values_list("following_id", flat=True)
-            queryset = queryset.filter(Q(author_id__in=following_ids) | Q(author=request.user))
+            queryset = queryset.filter(author_id__in=following_ids).exclude(author=request.user)
         else:
             queryset = queryset.filter(visibility=Post.Visibility.PUBLIC)
+            if request.user.is_authenticated:
+                queryset = queryset.exclude(author=request.user)
+        if timeline == "for-you":
+            if request.user.is_authenticated:
+                controls = RecommendationControl.objects.filter(user=request.user)
+                dismissed = controls.filter(kind=RecommendationControl.Kind.NOT_INTERESTED, post__isnull=False).values_list("post_id", flat=True)
+                hidden_authors = controls.filter(kind=RecommendationControl.Kind.HIDE_AUTHOR, target_author__isnull=False).values_list("target_author_id", flat=True)
+                queryset = queryset.exclude(Q(pk__in=dismissed) | Q(repost_of_id__in=dismissed))
+                queryset = queryset.exclude(Q(author_id__in=hidden_authors) | Q(repost_of__author_id__in=hidden_authors))
+                muted_topics = controls.filter(kind=RecommendationControl.Kind.MUTE_TOPIC).values_list("topic", flat=True)
+                muted_content = Q(pk__in=[])
+                for topic in muted_topics:
+                    muted_content |= Q(body__icontains=topic) | Q(repost_of__body__icontains=topic)
+                queryset = queryset.exclude(muted_content)
+            queryset = queryset.annotate(
+                _rec_likes=Count("reactions", filter=Q(reactions__kind="like"), distinct=True),
+                _rec_replies=Count("replies", distinct=True),
+                _rec_reposts=Count("reposts", distinct=True),
+            )
+            queryset = rank_for_user(
+                list(queryset), request.user,
+                text=lambda item: item.body or (item.repost_of.body if item.repost_of_id else ""),
+                author_id=lambda item: item.author_id,
+                engagement=lambda item: item._rec_likes + item._rec_replies + item._rec_reposts,
+            )
         page = self.paginate_queryset(queryset)
         serializer = self.get_serializer(page if page is not None else queryset, many=True)
         return self.get_paginated_response(serializer.data) if page is not None else Response(serializer.data)
@@ -142,8 +220,7 @@ class PostViewSet(viewsets.ModelViewSet):
         if not created:
             reaction.delete()
         elif post.author_id != request.user.id:
-            from apps.core.models import Notification
-            Notification.objects.get_or_create(recipient=post.author, actor=request.user, kind="like", target_type="post", target_id=str(post.pk), defaults={"message": f"@{request.user.handle} liked your post"})
+            notify_once(recipient=post.author, actor=request.user, kind="like", message=f"@{request.user.handle} liked your post", target_type="post", target_id=str(post.pk))
         return Response({"liked": created, "like_count": post.reactions.filter(kind="like").count()})
 
     @action(detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated])
@@ -201,11 +278,40 @@ class MomentViewSet(viewsets.ModelViewSet):
             | Q(author=user)
             | Q(visibility=Moment.Visibility.FOLLOWERS, author__followers__follower=user, author__followers__accepted=True))
         ).exclude(author_id__in=blocked_ids).exclude(author_id__in=blocked_by_ids).exclude(author_id__in=muted_ids).distinct()
-        if self.action == "list" and self.request.query_params.get("scope") == "following":
+        scope = self.request.query_params.get("scope")
+        if self.action == "list" and scope in {"following", "recommended", "everyone"}:
+            if user.is_authenticated:
+                qs = qs.exclude(author=user)
+            if scope in {"recommended", "everyone"}:
+                qs = qs.filter(visibility=Moment.Visibility.PUBLIC)
+                if user.is_authenticated:
+                    controls = RecommendationControl.objects.filter(user=user)
+                    dismissed = controls.filter(kind=RecommendationControl.Kind.NOT_INTERESTED, moment__isnull=False).values_list("moment_id", flat=True)
+                    hidden_authors = controls.filter(kind=RecommendationControl.Kind.HIDE_AUTHOR, target_author__isnull=False).values_list("target_author_id", flat=True)
+                    qs = qs.exclude(pk__in=dismissed).exclude(author_id__in=hidden_authors)
+                    muted_topics = controls.filter(kind=RecommendationControl.Kind.MUTE_TOPIC).values_list("topic", flat=True)
+                    muted_content = Q(pk__in=[])
+                    for topic in muted_topics:
+                        muted_content |= Q(caption__icontains=topic) | Q(alt_text__icontains=topic)
+                    qs = qs.exclude(muted_content)
+        if self.action == "list" and scope == "following":
             from apps.federation.models import Follow
             followed = Follow.objects.filter(follower=user, accepted=True).values_list("following_id", flat=True)
-            qs = qs.filter(Q(author_id__in=followed) | Q(author=user))
+            qs = qs.filter(author_id__in=followed)
         return qs
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        if request.query_params.get("scope") in {"recommended", "everyone"}:
+            queryset = rank_for_user(
+                list(queryset), request.user,
+                text=lambda item: f"{item.caption} {item.alt_text}",
+                author_id=lambda item: item.author_id,
+                engagement=lambda item: item.like_count + item.comment_count,
+            )
+        page = self.paginate_queryset(queryset)
+        serializer = self.get_serializer(page if page is not None else queryset, many=True)
+        return self.get_paginated_response(serializer.data) if page is not None else Response(serializer.data)
 
     def perform_create(self, serializer):
         kind = serializer.validated_data.get("kind", "post")
@@ -224,22 +330,21 @@ class MomentViewSet(viewsets.ModelViewSet):
             return Response({"results": []})
         from apps.federation.models import Follow
         followed = Follow.objects.filter(follower=request.user, accepted=True).values_list("following_id", flat=True)
-        stories = self.get_queryset().filter(kind="story", expires_at__gt=timezone.now()).filter(Q(author_id__in=followed) | Q(author=request.user)).order_by("created_at", "pk")
+        stories = self.get_queryset().filter(kind="story", expires_at__gt=timezone.now(), author_id__in=followed).exclude(author=request.user).order_by("created_at", "pk")
         groups = {}
         for story in stories:
             groups.setdefault(story.author_id, []).append(story)
         results = []
         for author_id, items in groups.items():
             serialized = MomentSerializer(items, many=True, context={"request": request}).data
-            own = author_id == request.user.id
             results.append({
                 "author": MomentAuthorSerializer(items[0].author, context={"request": request}).data,
-                "own": own,
-                "has_unseen": (not own) and any(not story.viewed for story in items),
+                "own": False,
+                "has_unseen": any(not story.viewed for story in items),
                 "latest": items[-1].created_at,
                 "stories": serialized,
             })
-        results.sort(key=lambda group: (not group["own"], not group["has_unseen"], -group["latest"].timestamp()))
+        results.sort(key=lambda group: (not group["has_unseen"], -group["latest"].timestamp()))
         return Response({"results": results})
 
     @action(detail=True, methods=["post", "delete"], url_path="like")
@@ -248,7 +353,7 @@ class MomentViewSet(viewsets.ModelViewSet):
         if request.method == "POST":
             _, created = MomentLike.objects.get_or_create(moment=moment, user=request.user)
             if created and moment.author_id != request.user.id:
-                Notification.objects.get_or_create(recipient=moment.author, actor=request.user, kind="like", target_type="moment", target_id=str(moment.pk), defaults={"message": f"@{request.user.handle} liked your Moment"})
+                notify_once(recipient=moment.author, actor=request.user, kind="like", message=f"@{request.user.handle} liked your Moment", target_type="moment", target_id=str(moment.pk))
         else:
             MomentLike.objects.filter(moment=moment, user=request.user).delete()
         return Response({"liked": request.method == "POST", "like_count": moment.likes.count()})
@@ -265,7 +370,7 @@ class MomentViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         comment = serializer.save(moment=moment, author=request.user)
         if moment.author_id != request.user.id:
-            Notification.objects.create(recipient=moment.author, actor=request.user, kind="comment", message=f"@{request.user.handle} commented on your Moment", target_type="moment", target_id=str(moment.pk))
+            notify(recipient=moment.author, actor=request.user, kind="comment", message=f"@{request.user.handle} commented on your Moment", target_type="moment", target_id=str(moment.pk))
         return Response(MomentCommentSerializer(comment, context={"request": request}).data, status=201)
 
     @action(detail=True, methods=["delete"], url_path=r"comments/(?P<comment_id>\d+)")

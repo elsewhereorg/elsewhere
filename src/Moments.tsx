@@ -4,6 +4,7 @@ import { apiRequest, type CurrentUser } from './lib/api'
 import { confirmDialog } from './lib/confirm'
 import { StoryViewer } from './components/StoryViewer'
 import { MomentAvatar as Avatar } from './components/MomentAvatar'
+import { RecommendationMenu } from './components/RecommendationMenu'
 import { nameOf, storyOrigin, timeAgo, type Comment, type MomentItem, type Page, type StoryGroup, type Visibility } from './lib/moments'
 import { ArrowLeft, Heart, Image as ImageIcon, MessageCircle, MoreHorizontal, Plus, Upload, X } from './components/icons'
 
@@ -77,7 +78,7 @@ function Composer({ initialKind, onClose, onCreated }: { initialKind: 'post' | '
 }
 
 /* -------------------------------------------------------------------- post */
-function PostCard({ moment, viewerId, onChange, onDeleted }: { moment: MomentItem; viewerId: number | null; onChange: (moment: MomentItem) => void; onDeleted: (id: number) => void }) {
+function PostCard({ moment, viewerId, scope, onChange, onDeleted, onRecommendationApplied }: { moment: MomentItem; viewerId: number | null; scope: 'following' | 'recommended'; onChange: (moment: MomentItem) => void; onDeleted: (id: number) => void; onRecommendationApplied: (kind: string, id: number, momentId: number, authorId: number, topic?: string) => void }) {
   const [menu, setMenu] = useState(false)
   const [open, setOpen] = useState(false)
   const [comments, setComments] = useState<Comment[] | null>(null)
@@ -131,6 +132,7 @@ function PostCard({ moment, viewerId, onChange, onDeleted }: { moment: MomentIte
         <button type="button" className="mm-icon" aria-label="More actions" aria-expanded={menu} onClick={() => setMenu(value => !value)}><MoreHorizontal size={18}/></button>
         {menu && <><button type="button" className="mm-menu-backdrop" tabIndex={-1} aria-label="Close menu" onClick={() => setMenu(false)}/><div className="mm-menu-panel" role="menu"><button type="button" role="menuitem" className="mm-danger" onClick={() => void remove()}>Delete</button></div></>}
       </div>}
+      {!own && viewerId !== null && scope === 'recommended' && <RecommendationMenu className="mm-menu" contentType="moment" contentId={moment.id} authorId={moment.author.id} contentText={`${moment.caption} ${moment.alt_text}`} onApplied={(kind, id, topic) => onRecommendationApplied(kind, id, moment.id, moment.author.id, topic)}/>}
     </header>
     <div className="mm-media" onDoubleClick={() => { setBurst(value => value + 1); void like(true) }}>
       {moment.media_type === 'video'
@@ -162,7 +164,7 @@ function PostCard({ moment, viewerId, onChange, onDeleted }: { moment: MomentIte
 /* -------------------------------------------------------------------- page */
 export function MomentsPage({ authenticated, viewer }: { authenticated: boolean; viewer: CurrentUser | null }) {
   const viewerId = viewer?.id ?? null
-  const [scope, setScope] = useState<'following' | 'everyone'>(authenticated ? 'following' : 'everyone')
+  const [scope, setScope] = useState<'following' | 'recommended'>('recommended')
   const [posts, setPosts] = useState<MomentItem[]>([])
   const [page, setPage] = useState(1)
   const [hasMore, setHasMore] = useState(false)
@@ -170,12 +172,16 @@ export function MomentsPage({ authenticated, viewer }: { authenticated: boolean;
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [hiddenMomentIds, setHiddenMomentIds] = useState<number[]>([])
+  const [hiddenMomentAuthors, setHiddenMomentAuthors] = useState<number[]>([])
+  const [mutedMomentTopics, setMutedMomentTopics] = useState<string[]>([])
+  const [recommendationUndo, setRecommendationUndo] = useState<{ id: number; kind: string } | null>(null)
   const [groups, setGroups] = useState<StoryGroup[]>([])
   const [composer, setComposer] = useState<'post' | 'story' | null>(null)
   const [viewing, setViewing] = useState<number | null>(null)
   const requestKey = `${scope}:${viewerId}:${attempt}`
   const loading = loadedScope !== requestKey
-  const query = (pageNumber: number) => `/moments/?kind=post${scope === 'following' ? '&scope=following' : ''}${pageNumber > 1 ? `&page=${pageNumber}` : ''}`
+  const query = (pageNumber: number) => `/moments/?kind=post&scope=${scope}${pageNumber > 1 ? `&page=${pageNumber}` : ''}`
   useEffect(() => {
     let active = true
     apiRequest<Page<MomentItem>>(query(1)).then(data => { if (!active) return; setPosts(data.results); setPage(1); setHasMore(Boolean(data.next)); setError('') })
@@ -202,29 +208,40 @@ export function MomentsPage({ authenticated, viewer }: { authenticated: boolean;
   const storyDeleted = useCallback((id: number) => setGroups(current => current.map(group => ({ ...group, stories: group.stories.filter(story => story.id !== id) })).filter(group => group.stories.length > 0)), [])
   const created = (moment: MomentItem) => {
     if (moment.kind === 'story') void loadStories()
-    else setPosts(current => [moment, ...current])
   }
-  const ownGroup = groups.find(group => group.own)
-  const others = groups.filter(group => !group.own)
-  const trayGroups = ownGroup ? [ownGroup, ...others] : others
+  const applyRecommendationFeedback = (kind: string, id: number, momentId: number, authorId: number, topic?: string) => {
+    if (kind === 'not_interested') setHiddenMomentIds(items => [...items, momentId])
+    if (kind === 'hide_author') setHiddenMomentAuthors(items => [...items, authorId])
+    if (kind === 'mute_topic' && topic) setMutedMomentTopics(items => [...items, topic])
+    setRecommendationUndo({ id, kind })
+  }
+  const undoRecommendationFeedback = async () => {
+    if (!recommendationUndo) return
+    try {
+      await apiRequest(`/recommendation-controls/${recommendationUndo.id}/`, { method: 'DELETE' })
+      setHiddenMomentIds([]); setHiddenMomentAuthors([]); setMutedMomentTopics([]); setRecommendationUndo(null); setAttempt(value => value + 1)
+    } catch { setError('That recommendation change could not be undone.') }
+  }
+  const trayGroups = groups.filter(group => !group.own)
   return <div className="page-content experience-page mm-page">
     <header className="mm-bar">
       <div className="mm-bar-side"><Link className="mm-back" to="/" aria-label="Back to Elsewhere"><ArrowLeft size={18}/><span>Elsewhere</span></Link><h1>Moments</h1></div>
       {authenticated ? <div className="mm-tabs" role="tablist" aria-label="Feed">
+        <button type="button" role="tab" aria-selected={scope === 'recommended'} onClick={() => setScope('recommended')}>For you</button>
         <button type="button" role="tab" aria-selected={scope === 'following'} onClick={() => setScope('following')}>Following</button>
-        <button type="button" role="tab" aria-selected={scope === 'everyone'} onClick={() => setScope('everyone')}>Everyone</button>
       </div> : <span/>}
       <div className="mm-bar-side mm-bar-end">{authenticated
         ? <Link className="mm-btn mm-btn-primary" to="/studio?kind=moment&id=new"><Plus size={15}/> Share</Link>
         : <Link className="mm-btn mm-btn-primary" to="/login">Sign in to share</Link>}</div>
     </header>
     <div className="mm-body">
+    {recommendationUndo && <p className="recommendation-undo" role="status">Recommendation preference saved. <button type="button" onClick={() => void undoRecommendationFeedback()}>Undo</button></p>}
     {authenticated && viewer && <section className="mm-tray" aria-label="Stories">
       <Link className="mm-tray-all" to="/stories">All Stories</Link>
-      {!ownGroup && <button type="button" className="mm-tray-item" onClick={() => setComposer('story')}>
+      <button type="button" className="mm-tray-item" onClick={() => setComposer('story')}>
         <span className="mm-ring mm-ring-add"><Avatar author={{ id: viewer.id, handle: viewer.handle, display_name: viewer.display_name, avatar: viewer.avatar }} size={58}/><i aria-hidden="true"><Plus size={12}/></i></span>
-        <small>Your Story</small>
-      </button>}
+        <small>Create Story</small>
+      </button>
       {trayGroups.map(group => <button type="button" key={group.author.id} className="mm-tray-item" data-story-origin={group.author.id} onClick={() => setViewing(groups.indexOf(group))} aria-label={`${group.own ? 'Your Story' : `${nameOf(group.author)}'s Story`}${group.has_unseen ? ', new' : ''}`}>
         <span className={`mm-ring${group.has_unseen ? ' is-unseen' : ''}`}><Avatar author={group.author} size={58}/>{group.own && <i aria-hidden="true" onClick={event => { event.stopPropagation(); setComposer('story') }}><Plus size={12}/></i>}</span>
         <small>{group.own ? 'Your Story' : group.author.handle}</small>
@@ -232,15 +249,15 @@ export function MomentsPage({ authenticated, viewer }: { authenticated: boolean;
       {trayGroups.length === 0 && <p className="mm-muted mm-tray-empty">Stories from people you follow appear here.</p>}
     </section>}
     <div className="mm-feed">
-      {posts.map(post => <PostCard key={post.id} moment={post} viewerId={viewerId} onChange={next => setPosts(current => current.map(item => (item.id === next.id ? next : item)))} onDeleted={id => setPosts(current => current.filter(item => item.id !== id))}/>)}
+      {posts.filter(post => !hiddenMomentIds.includes(post.id) && !hiddenMomentAuthors.includes(post.author.id) && !mutedMomentTopics.some(topic => `${post.caption} ${post.alt_text}`.toLocaleLowerCase().includes(topic))).map(post => <PostCard key={post.id} moment={post} viewerId={viewerId} scope={scope} onChange={next => setPosts(current => current.map(item => (item.id === next.id ? next : item)))} onDeleted={id => setPosts(current => current.filter(item => item.id !== id))} onRecommendationApplied={applyRecommendationFeedback}/>)}
     </div>
     {loading && !error && <p className="mm-muted" role="status">Loading Moments…</p>}
     {error && <p className="mm-error" role="alert">{error} <button type="button" className="mm-link" onClick={() => setAttempt(count => count + 1)}>Retry</button></p>}
     {!loading && !error && posts.length === 0 && <div className="mm-empty">
       <ImageIcon size={30}/>
-      <h2>{scope === 'following' ? 'Nothing from people you follow yet' : 'No Moments yet'}</h2>
-      <p>{scope === 'following' ? 'Follow people to see their posts here, or look at everyone.' : 'Share a photo or video to start the feed.'}</p>
-      {scope === 'following' ? <button type="button" className="mm-btn" onClick={() => setScope('everyone')}>See everyone</button> : authenticated && <Link className="mm-btn mm-btn-primary" to="/studio?kind=moment&id=new">Share a Moment</Link>}
+      <h2>{scope === 'following' ? 'Nothing from people you follow yet' : 'No recommendations yet'}</h2>
+      <p>{scope === 'following' ? 'Follow people to see their Moments here, or explore recommendations.' : 'As you like and save posts and Moments, your recommendations will get more relevant.'}</p>
+      {scope === 'following' ? <button type="button" className="mm-btn" onClick={() => setScope('recommended')}>Explore recommendations</button> : <button type="button" className="mm-btn" onClick={() => setScope('following')}>See Following</button>}
     </div>}
     {hasMore && !loading && <button type="button" className="mm-btn mm-more-btn" onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Show more'}</button>}
     </div>

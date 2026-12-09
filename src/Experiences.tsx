@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import {
-  ArrowLeft, ArrowRight, ArrowUpRight, Bookmark, Check, ChevronRight, Globe2, Heart, Quote, Repeat,
+  ArrowLeft, ArrowRight, ArrowUpRight, Bookmark, Check, ChevronRight, Flag, Globe2, Heart, Quote, Repeat,
   MessageCircle, MoreHorizontal, Plus, Search, Send, Users,
 } from './components/icons'
 import { ElsewhereMark } from './components/ElsewhereMark'
@@ -619,6 +619,10 @@ export function PostDetailPage({ authenticated, viewerId, onRequireAuth }: { aut
   const [editBody, setEditBody] = useState('')
   const [ownerBusy, setOwnerBusy] = useState(false)
   const [ownerNotice, setOwnerNotice] = useState('')
+  const [reportOpen, setReportOpen] = useState(false)
+  const [reportReason, setReportReason] = useState('spam')
+  const [reportDetails, setReportDetails] = useState('')
+  const [reportNotice, setReportNotice] = useState('')
   const postRequestKey = `${postId}:${authenticated ? 'signed-in' : 'anonymous'}`
   const post = loadedPostId === postRequestKey ? postData : null
   const loadingPost = loadedPostId !== postRequestKey
@@ -692,6 +696,15 @@ export function PostDetailPage({ authenticated, viewerId, onRequireAuth }: { aut
     finally { setSubmitting(false) }
   }
 
+  const submitPostReport = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!post || !authenticated) { onRequireAuth(); return }
+    try {
+      await apiRequest('/reports/', { method: 'POST', body: JSON.stringify({ target_type: 'post', target_id: String(post.id), reason: reportReason, details: reportDetails }) })
+      setReportOpen(false); setReportDetails(''); setReportNotice('Report sent. Moderators will review this post.')
+    } catch { setReportNotice('This post could not be reported. Try again.') }
+  }
+
   return <div className="page-content experience-page post-detail-page">
     <header className="post-detail-heading"><Link to="/" aria-label="Back to Home"><ArrowLeft size={18}/></Link><h1>Post</h1></header>
     {loadingPost && <div className="feed-state" role="status">Loading post…</div>}
@@ -709,7 +722,9 @@ export function PostDetailPage({ authenticated, viewerId, onRequireAuth }: { aut
         {ownerNotice && <p className="post-owner-feedback" role="status">{ownerNotice}</p>}
         <time dateTime={post.created_at}>{new Date(post.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time>
         <div className="post-detail-stats"><span><strong>{post.reply_count}</strong> replies</span><span><strong>{post.repost_count}</strong> reposts</span><span><strong>{post.like_count}</strong> likes</span></div>
-        <div className="post-detail-actions"><button type="button" onClick={() => void toggleLike()} aria-pressed={post.liked} className={post.liked ? 'liked' : ''}><Heart size={17} fill={post.liked ? 'currentColor' : 'none'}/> Like</button>{post.visibility === 'public' && <><button type="button" onClick={() => void toggleRepost()} aria-pressed={post.reposted} className={post.reposted ? 'reposted' : ''}><Repeat size={17}/> {post.reposted ? 'Reposted' : 'Repost'}</button><button type="button" onClick={() => { if (!authenticated) { onRequireAuth(); return } navigate(`/?quote=${post.id}`) }}><Quote size={17}/> Quote</button></>}<button type="button" onClick={() => void toggleBookmark()} aria-pressed={post.bookmarked}><Bookmark size={17} fill={post.bookmarked ? 'currentColor' : 'none'}/> {post.bookmarked ? 'Saved' : 'Save'}</button></div>
+        <div className="post-detail-actions"><button type="button" onClick={() => void toggleLike()} aria-pressed={post.liked} className={post.liked ? 'liked' : ''}><Heart size={17} fill={post.liked ? 'currentColor' : 'none'}/> Like</button>{post.visibility === 'public' && <><button type="button" onClick={() => void toggleRepost()} aria-pressed={post.reposted} className={post.reposted ? 'reposted' : ''}><Repeat size={17}/> {post.reposted ? 'Reposted' : 'Repost'}</button><button type="button" onClick={() => { if (!authenticated) { onRequireAuth(); return } navigate(`/?quote=${post.id}`) }}><Quote size={17}/> Quote</button></>}<button type="button" onClick={() => void toggleBookmark()} aria-pressed={post.bookmarked}><Bookmark size={17} fill={post.bookmarked ? 'currentColor' : 'none'}/> {post.bookmarked ? 'Saved' : 'Save'}</button>{post.author.id !== viewerId && <button type="button" onClick={() => authenticated ? setReportOpen(value => !value) : onRequireAuth()}><Flag size={16}/> Report</button>}</div>
+        {reportNotice && <p className="post-owner-feedback" role="status">{reportNotice}</p>}
+        {reportOpen && <form className="post-report-form" onSubmit={event => void submitPostReport(event)}><label>Reason<select value={reportReason} onChange={event => setReportReason(event.target.value)}><option value="spam">Spam</option><option value="harassment">Harassment</option><option value="hate">Hate or discrimination</option><option value="violence">Violence or threats</option><option value="illegal">Illegal content</option><option value="other">Other</option></select></label><label>Details<textarea rows={3} maxLength={3000} value={reportDetails} onChange={event => setReportDetails(event.target.value)} placeholder="Share context for the moderators (optional)"/></label><div><button type="button" onClick={() => setReportOpen(false)}>Cancel</button><button type="submit">Send report</button></div></form>}
       </article>
       <section className="post-replies-section"><div className="post-replies-heading"><h2>Replies</h2><span>{post.reply_count}</span></div>
         {authenticated ? <form className="post-reply-composer" onSubmit={event => void submitReply(event)}><textarea rows={3} maxLength={5000} value={reply} onChange={event => setReply(event.target.value)} placeholder="Write a reply…" aria-label="Write a reply"/><div><small>{reply.length}/5000</small><PrimaryButton type="submit" disabled={!reply.trim() || submitting}>{submitting ? 'Replying…' : 'Reply'}</PrimaryButton></div>{replyError && <p className="form-error" role="alert">{replyError}</p>}</form> : <button className="post-reply-signin" type="button" onClick={onRequireAuth}>Sign in to reply</button>}

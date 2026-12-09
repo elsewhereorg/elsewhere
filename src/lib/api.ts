@@ -4,7 +4,7 @@ let csrfToken: string | null = null
 let refreshInFlight: Promise<string | null> | null = null
 
 export type APIError = Error & { status?: number; details?: unknown }
-export type CurrentUser = { id: number; handle: string; display_name: string; bio: string; avatar: string | null; cover: string | null; website: string; is_discoverable: boolean; animations_enabled: boolean; email_verified: boolean; onboarding_completed: boolean; is_staff: boolean }
+export type CurrentUser = { id: number; handle: string; display_name: string; bio: string; avatar: string | null; cover: string | null; website: string; is_discoverable: boolean; animations_enabled: boolean; notification_preferences?: Partial<Record<'social' | 'mentions' | 'worlds' | 'moderation' | 'system', boolean>>; email_verified: boolean; onboarding_completed: boolean; is_staff: boolean }
 
 export function apiWebSocketURL(path: string) {
   const apiOrigin = new URL(API_ROOT, window.location.origin)

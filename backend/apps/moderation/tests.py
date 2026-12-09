@@ -41,3 +41,37 @@ class ModerationAPITests(TestCase):
         response = self.client.post("/api/v1/appeals/", {"report": report.pk, "statement": "This report concerns my account."}, format="json")
         self.assertEqual(response.status_code, 201)
         self.assertTrue(ReportAppeal.objects.filter(report=report, appellant=self.target).exists())
+
+    def test_reports_reject_unknown_targets(self):
+        self.client.force_authenticate(self.reporter)
+        response = self.client.post("/api/v1/reports/", {
+            "target_type": "post", "target_id": "999999", "reason": "spam",
+        }, format="json")
+        self.assertEqual(response.status_code, 400)
+
+    def test_users_can_delete_only_their_own_notifications(self):
+        from apps.core.models import Notification
+        own = Notification.objects.create(recipient=self.reporter, kind="social", message="Hello")
+        other = Notification.objects.create(recipient=self.target, kind="social", message="Private")
+        self.client.force_authenticate(self.reporter)
+        self.assertEqual(self.client.delete(f"/api/v1/notifications/{own.pk}/").status_code, 204)
+        self.assertEqual(self.client.delete(f"/api/v1/notifications/{other.pk}/").status_code, 404)
+
+    def test_notification_preferences_filter_activity_and_validate_categories(self):
+        from apps.core.notifications import notify
+        self.reporter.notification_preferences = {"social": False, "mentions": True}
+        self.reporter.save(update_fields=["notification_preferences"])
+        self.assertIsNone(notify(recipient=self.reporter, actor=self.target, kind="post_reply", message="Reply", target_type="post", target_id="1"))
+        mention = notify(recipient=self.reporter, actor=self.target, kind="mention", message="Mention", target_type="post", target_id="1")
+        self.assertIsNotNone(mention)
+        self.client.force_authenticate(self.reporter)
+        invalid = self.client.patch("/api/v1/auth/me/", {"notification_preferences": {"unknown": False}}, format="json")
+        self.assertEqual(invalid.status_code, 400)
+        saved = self.client.patch("/api/v1/auth/me/", {"notification_preferences": {"social": False, "mentions": True}}, format="json")
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(saved.data["notification_preferences"], {"social": False, "mentions": True})
+        self.assertNotIn("notification_preferences", self.client.get(f"/api/v1/profiles/{self.reporter.handle}/").data)
+        from apps.core.notifications import notify_once
+        first = notify_once(recipient=self.reporter, actor=self.target, kind="mention", message="Mentioned", target_type="post", target_id="9")
+        second = notify_once(recipient=self.reporter, actor=self.target, kind="mention", message="Mentioned again", target_type="post", target_id="9")
+        self.assertEqual(first.pk, second.pk)

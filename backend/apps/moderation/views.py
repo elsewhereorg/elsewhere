@@ -6,6 +6,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from .models import ModerationAction, Report, ReportAppeal, UserRelation
 from .serializers import ReportSerializer, ReportAppealSerializer, UserRelationSerializer
+from apps.core.notifications import notify
 
 class IsStaff(permissions.BasePermission):
     def has_permission(self, request, view):
@@ -56,10 +57,9 @@ class ReportViewSet(viewsets.ModelViewSet):
         ModerationAction.objects.create(report=report, moderator=request.user, action=f"report:{previous}->{next_status}", notes=notes)
         if next_status in {Report.Status.RESOLVED, Report.Status.DISMISSED} and report.target_type in {"profile", "user"}:
             from django.contrib.auth import get_user_model
-            from apps.core.models import Notification
             target = get_user_model().objects.filter(pk=report.target_id).first()
             if target and target.pk != report.reporter_id:
-                Notification.objects.create(recipient=target, actor=request.user, kind="moderation", message="A report concerning your account was reviewed. You can appeal this decision.", target_type="report", target_id=str(report.pk))
+                notify(recipient=target, actor=request.user, kind="moderation", message="A report concerning your account was reviewed. You can appeal this decision.", target_type="report", target_id=str(report.pk))
         return Response(self.get_serializer(report).data)
 
 class UserRelationViewSet(viewsets.ModelViewSet):

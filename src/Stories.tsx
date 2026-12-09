@@ -62,12 +62,10 @@ export function StoriesPage({ authenticated, viewer }: { authenticated: boolean;
   const storyDeleted = useCallback((id: number) => setGroups(current => current.map(group => ({ ...group, stories: group.stories.filter(story => story.id !== id) })).filter(group => group.stories.length > 0)), [])
 
   // The viewer walks the groups in this order, so the sections and the viewer agree on what "next" means.
-  const own = groups.filter(group => group.own)
   const fresh = groups.filter(group => !group.own && group.has_unseen)
   const seen = groups.filter(group => !group.own && !group.has_unseen)
-  const ordered = [...own, ...fresh, ...seen]
+  const ordered = [...fresh, ...seen]
   const sections = [
-    { title: 'Your Story', items: own },
     { title: 'New', items: fresh },
     { title: 'Seen', items: seen },
   ].filter(section => section.items.length > 0)
@@ -81,7 +79,7 @@ export function StoriesPage({ authenticated, viewer }: { authenticated: boolean;
     {!authenticated && <div className="sp-empty">
       <ImageIcon size={30}/>
       <h2>Sign in to see Stories</h2>
-      <p>Stories from you and the people you follow show up here for 24 hours.</p>
+      <p>Stories from people you follow show up here for 24 hours.</p>
       <Link className="mm-btn mm-btn-primary" to="/login">Sign in</Link>
     </div>}
     {loading && !error && <p className="mm-muted" role="status">Loading Stories…</p>}
@@ -89,8 +87,8 @@ export function StoriesPage({ authenticated, viewer }: { authenticated: boolean;
     {authenticated && !loading && !error && groups.length === 0 && <div className="sp-empty">
       <ImageIcon size={30}/>
       <h2>No Stories right now</h2>
-      <p>Follow people to see their Stories, or share one of your own.</p>
-      <Link className="mm-btn mm-btn-primary" to="/studio?kind=story&id=new">Create a Story</Link>
+      <p>Follow people to discover their Stories. Your own Stories stay in your Studio.</p>
+      <Link className="mm-btn mm-btn-primary" to="/explore">Find people to follow</Link>
     </div>}
     {sections.map(section => <section className="sp-section" key={section.title} aria-label={section.title}>
       <h2>{section.title}</h2>

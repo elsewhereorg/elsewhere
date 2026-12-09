@@ -270,3 +270,19 @@
 
 /* The card whose three-dots menu is open must sit above the cards after it, or they paint over (and swallow clicks on) the menu's lower items. */
 .home-page .post-card.menu-open { z-index: 20; }
+.rec-menu { position:relative; display:inline-flex; align-items:center; flex:0 0 auto; }
+.home-feed-column .post-header > .rec-menu { margin-left:auto; }
+.rec-menu-trigger { display:grid; place-items:center; width:32px; height:32px; border:0; border-radius:7px; color:var(--color-text-secondary); background:transparent; cursor:pointer; }
+.rec-menu-trigger:hover { color:var(--color-text-primary); background:var(--color-surface-soft); }
+.rec-menu-backdrop { position:fixed; inset:0; z-index:29; border:0; background:transparent; }
+.rec-menu-panel { position:absolute; z-index:30; top:calc(100% + 5px); right:0; display:grid; gap:2px; width:220px; padding:6px; border:1px solid var(--color-border); border-radius:9px; background:var(--color-surface); box-shadow:0 10px 30px #0002; }
+.rec-menu-panel > button { min-height:34px; padding:7px 9px; border:0; border-radius:5px; color:var(--color-text-primary); background:transparent; text-align:left; font:inherit; font-size:12px; cursor:pointer; }
+.rec-menu-panel > button:hover { background:var(--color-surface-soft); }
+.rec-menu-panel > button:disabled { opacity:.55; cursor:wait; }
+.rec-topic-form { display:flex; gap:5px; padding:4px; }
+.rec-topic-form input { min-width:0; width:100%; padding:6px 7px; border:1px solid var(--color-border); border-radius:5px; color:var(--color-text-primary); background:var(--color-background); font:inherit; font-size:12px; }
+.rec-topic-form button { border:0; border-radius:5px; padding:0 8px; color:var(--color-text-primary); background:var(--color-surface-soft); font-size:11px; }
+.rec-menu-explanation,.rec-menu-error { margin:4px 5px; color:var(--color-text-secondary); font-size:11px; line-height:1.45; }
+.rec-menu-error { color:var(--color-danger, #b54735); }
+.recommendation-undo { display:flex; align-items:center; justify-content:center; gap:8px; margin:8px 0; color:var(--color-text-secondary); font-size:12px; }
+.recommendation-undo button { border:0; padding:3px 5px; color:var(--color-accent); background:transparent; font:inherit; font-weight:650; cursor:pointer; }

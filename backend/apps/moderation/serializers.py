@@ -2,6 +2,31 @@ from rest_framework import serializers
 from .models import Report, ReportAppeal, UserRelation
 
 class ReportSerializer(serializers.ModelSerializer):
+    TARGET_TYPES = {"profile", "user", "post", "moment", "article", "world", "discussion", "question", "message"}
+
+    def validate_target_type(self, value):
+        if value not in self.TARGET_TYPES:
+            raise serializers.ValidationError("Choose a supported content type.")
+        return value
+
+    def validate(self, attrs):
+        from django.contrib.auth import get_user_model
+        from apps.publishing.models import BlogArticle, Moment, Post
+        from apps.communities.models import Discussion, Question, World
+        from apps.messaging.models import Message
+
+        target_type = attrs.get("target_type", getattr(self.instance, "target_type", ""))
+        target_id = str(attrs.get("target_id", getattr(self.instance, "target_id", "")))
+        models_by_type = {
+            "profile": get_user_model(), "user": get_user_model(), "post": Post,
+            "moment": Moment, "article": BlogArticle, "world": World,
+            "discussion": Discussion, "question": Question, "message": Message,
+        }
+        model = models_by_type.get(target_type)
+        if model is None or not target_id.isdecimal() or not model.objects.filter(pk=target_id).exists():
+            raise serializers.ValidationError({"target_id": "That content could not be found."})
+        return attrs
+
     class Meta:
         model = Report
         fields = ["id", "reporter", "target_type", "target_id", "reason", "details", "status", "assigned_to", "created_at", "updated_at", "resolved_at"]

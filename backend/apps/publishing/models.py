@@ -87,6 +87,30 @@ class MomentView(models.Model):
         constraints = [models.UniqueConstraint(fields=["moment", "viewer"], name="unique_moment_view")]
 
 
+class RecommendationControl(models.Model):
+    class Kind(models.TextChoices):
+        NOT_INTERESTED = "not_interested", "Not interested"
+        HIDE_AUTHOR = "hide_author", "Hide author"
+        MUTE_TOPIC = "mute_topic", "Mute topic"
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="recommendation_controls")
+    kind = models.CharField(max_length=24, choices=Kind.choices)
+    post = models.ForeignKey(Post, null=True, blank=True, on_delete=models.CASCADE, related_name="recommendation_controls")
+    moment = models.ForeignKey(Moment, null=True, blank=True, on_delete=models.CASCADE, related_name="recommendation_controls")
+    target_author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.CASCADE, related_name="hidden_from_recommendations")
+    topic = models.CharField(max_length=60, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "post", "kind"], condition=models.Q(post__isnull=False), name="unique_post_recommendation_control"),
+            models.UniqueConstraint(fields=["user", "moment", "kind"], condition=models.Q(moment__isnull=False), name="unique_moment_recommendation_control"),
+            models.UniqueConstraint(fields=["user", "target_author", "kind"], condition=models.Q(target_author__isnull=False), name="unique_author_recommendation_control"),
+            models.UniqueConstraint(fields=["user", "topic", "kind"], condition=~models.Q(topic=""), name="unique_topic_recommendation_control"),
+        ]
+
+
 class BlogArticle(models.Model):
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"

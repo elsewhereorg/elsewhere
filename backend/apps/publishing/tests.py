@@ -110,14 +110,59 @@ class PostAPITests(TestCase):
         self.assertEqual(anonymous.data["count"], 3)
         self.assertEqual(self.client.get("/api/v1/posts/feed/?timeline=following").status_code, 401)
         self.client.force_authenticate(self.reader)
+        for_you = self.client.get("/api/v1/posts/feed/?timeline=for-you")
+        self.assertEqual(for_you.data["count"], 2)
+        self.assertNotIn(self.reader.pk, {item["author"]["id"] for item in for_you.data["results"]})
         followed = self.client.post("/api/v1/follows/", {"following": self.author.pk}, format="json")
         self.assertEqual(followed.status_code, 201)
         self.assertTrue(followed.data["accepted"])
         Post.objects.create(author=self.author, body="Followers-only post", visibility=Post.Visibility.FOLLOWERS)
         Post.objects.create(author=self.reader, body="Private reader post", visibility=Post.Visibility.PRIVATE)
         timeline = self.client.get("/api/v1/posts/feed/?timeline=following")
-        self.assertEqual(timeline.data["count"], 3)
-        self.assertEqual({item["body"] for item in timeline.data["results"]}, {"Author post", "Reader post", "Followers-only post"})
+        self.assertEqual(timeline.data["count"], 2)
+        self.assertEqual({item["body"] for item in timeline.data["results"]}, {"Author post", "Followers-only post"})
+
+    def test_for_you_ranks_posts_using_topics_from_liked_content(self):
+        from .models import PostReaction
+        Post.objects.create(author=self.author, body="A guide to #python programming")
+        Post.objects.create(author=self.author, body="A guide to watercolor painting")
+        liked = Post.objects.create(author=self.author, body="I enjoy #python and programming")
+        PostReaction.objects.create(post=liked, user=self.reader, kind="like")
+        self.client.force_authenticate(self.reader)
+        results = self.client.get("/api/v1/posts/feed/?timeline=for-you").data["results"]
+        bodies = [item["body"] for item in results]
+        self.assertLess(bodies.index("A guide to #python programming"), bodies.index("A guide to watercolor painting"))
+
+    def test_recommendation_controls_hide_posts_authors_and_muted_topics_and_can_be_undone(self):
+        from .models import RecommendationControl
+        first = Post.objects.create(author=self.author, body="A guide to #photography")
+        second = Post.objects.create(author=self.author, body="A guide to gardening")
+        outsider = get_user_model().objects.create_user(username="creator", email="creator@example.test", handle="creator", password="a-long-test-password")
+        third = Post.objects.create(author=outsider, body="Another photography post")
+        self.client.force_authenticate(self.reader)
+        response = self.client.post("/api/v1/recommendation-controls/", {"kind": "not_interested", "post": first.pk}, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertNotIn(first.pk, {item["id"] for item in self.client.get("/api/v1/posts/feed/?timeline=for-you").data["results"]})
+        self.assertEqual(self.client.delete(f"/api/v1/recommendation-controls/{response.data['id']}/").status_code, 204)
+        self.assertIn(first.pk, {item["id"] for item in self.client.get("/api/v1/posts/feed/?timeline=for-you").data["results"]})
+        Follow.objects.create(follower=self.reader, following=outsider, accepted=True)
+        self.client.post("/api/v1/recommendation-controls/", {"kind": "hide_author", "author": outsider.pk}, format="json")
+        results = self.client.get("/api/v1/posts/feed/?timeline=for-you").data["results"]
+        self.assertNotIn(outsider.pk, {item["author"]["id"] for item in results})
+        following_results = self.client.get("/api/v1/posts/feed/?timeline=following").data["results"]
+        self.assertIn(third.pk, {item["id"] for item in following_results})
+        self.client.post("/api/v1/recommendation-controls/", {"kind": "mute_topic", "topic": "photography"}, format="json")
+        results = self.client.get("/api/v1/posts/feed/?timeline=for-you").data["results"]
+        self.assertNotIn(first.pk, {item["id"] for item in results})
+        self.assertNotIn(third.pk, {item["id"] for item in results})
+        self.assertIn(second.pk, {item["id"] for item in results})
+        self.assertEqual(RecommendationControl.objects.filter(user=self.reader).count(), 2)
+
+    def test_recommendation_controls_require_valid_targets(self):
+        self.client.force_authenticate(self.reader)
+        self.assertEqual(self.client.post("/api/v1/recommendation-controls/", {"kind": "not_interested", "post": 99999}, format="json").status_code, 400)
+        self.assertEqual(self.client.post("/api/v1/recommendation-controls/", {"kind": "hide_author", "author": self.reader.pk}, format="json").status_code, 400)
+        self.assertEqual(self.client.post("/api/v1/recommendation-controls/", {"kind": "mute_topic", "topic": "x"}, format="json").status_code, 400)
 
     def test_user_cannot_reply_to_a_post_they_cannot_view(self):
         private = Post.objects.create(author=self.author, body="Private post", visibility=Post.Visibility.PRIVATE)
@@ -381,14 +426,15 @@ class MomentFeatureTests(TestCase):
         self.make("post")
         own = Moment.objects.create(author=self.fan, kind="story", media=SimpleUploadedFile("o.jpg", b"\xff\xd8\xff\xe0 jpeg", content_type="image/jpeg"), expires_at=timezone.now() + timezone.timedelta(hours=1))
         self.client.force_authenticate(self.fan)
-        self.assertEqual([g["author"]["handle"] for g in self.client.get("/api/v1/moments/stories/").data["results"]], ["fan"])
+        self.assertEqual(self.client.get("/api/v1/moments/stories/").data["results"], [])
         self.Follow.objects.create(follower=self.fan, following=self.author, accepted=True)
         groups = self.client.get("/api/v1/moments/stories/").data["results"]
-        self.assertEqual([g["author"]["handle"] for g in groups], ["fan", "author"])
-        self.assertTrue(groups[0]["own"] and not groups[0]["has_unseen"] and groups[1]["has_unseen"])
-        self.assertEqual(len(groups[1]["stories"]), 1)
+        self.assertEqual([g["author"]["handle"] for g in groups], ["author"])
+        self.assertFalse(groups[0]["own"])
+        self.assertTrue(groups[0]["has_unseen"])
+        self.assertEqual(len(groups[0]["stories"]), 1)
         self.assertEqual(self.client.post(f"/api/v1/moments/{story.pk}/view/").status_code, 204)
-        self.assertFalse(self.client.get("/api/v1/moments/stories/").data["results"][1]["has_unseen"])
+        self.assertFalse(self.client.get("/api/v1/moments/stories/").data["results"][0]["has_unseen"])
         self.assertEqual(self.client.get(f"/api/v1/moments/{story.pk}/viewers/").status_code, 403)
         self.client.force_authenticate(self.author)
         self.assertEqual(self.client.get(f"/api/v1/moments/{story.pk}/").data["view_count"], 1)
@@ -398,10 +444,28 @@ class MomentFeatureTests(TestCase):
     def test_following_scope_and_kind_filter(self):
         self.make("post", caption="from author")
         self.client.force_authenticate(self.fan)
+        own = Moment.objects.create(author=self.fan, kind="post", caption="my own moment")
+        self.assertEqual(self.client.get("/api/v1/moments/?kind=post&scope=recommended").data["count"], 1)
         self.assertEqual(self.client.get("/api/v1/moments/?kind=post&scope=following").data["count"], 0)
         self.Follow.objects.create(follower=self.fan, following=self.author, accepted=True)
         self.assertEqual(self.client.get("/api/v1/moments/?kind=post&scope=following").data["count"], 1)
         self.assertEqual(self.client.get("/api/v1/moments/?kind=story").data["count"], 0)
+        self.assertTrue(Moment.objects.filter(pk=own.pk, author=self.fan).exists())
+
+    def test_recommendation_controls_filter_moments_and_can_be_undone(self):
+        from .models import RecommendationControl
+        first = self.make(caption="A #photography moment")
+        second = self.make(caption="A garden moment")
+        self.client.force_authenticate(self.fan)
+        response = self.client.post("/api/v1/recommendation-controls/", {"kind": "not_interested", "moment": first.pk}, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        ids = {item["id"] for item in self.client.get("/api/v1/moments/?kind=post&scope=recommended").data["results"]}
+        self.assertNotIn(first.pk, ids)
+        self.assertIn(second.pk, ids)
+        self.client.post("/api/v1/recommendation-controls/", {"kind": "mute_topic", "topic": "photography"}, format="json")
+        self.assertNotIn(first.pk, {item["id"] for item in self.client.get("/api/v1/moments/?kind=post&scope=recommended").data["results"]})
+        self.client.delete(f"/api/v1/recommendation-controls/{response.data['id']}/")
+        self.assertEqual(RecommendationControl.objects.filter(user=self.fan).count(), 1)
 
 
 class StoryDesignTests(TestCase):

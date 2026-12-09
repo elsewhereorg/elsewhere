@@ -13,7 +13,7 @@ from apps.accounts.views import (RegisterView, ProfileViewSet, MeView, CSRFView,
     ControlCenterVerificationListView, ControlCenterVerificationReviewView, OnboardingCompleteView)
 from apps.core.views import HealthView, InstanceSettingsView
 from apps.communities.views import WorldViewSet, ChannelViewSet, DiscussionViewSet, QuestionViewSet, AnswerViewSet, ExternalWorldViewSet
-from apps.publishing.views import PostViewSet, MomentViewSet, BlogArticleViewSet, ExternalPostViewSet, ExternalBlogViewSet, StudioBlogViewSet, PublicBlogView, PublicBlogDirectoryView, BlogFeedView
+from apps.publishing.views import PostViewSet, MomentViewSet, BlogArticleViewSet, ExternalPostViewSet, ExternalBlogViewSet, StudioBlogViewSet, PublicBlogView, PublicBlogDirectoryView, BlogFeedView, RecommendationControlView
 from apps.messaging.views import ConversationViewSet, MessageViewSet
 from apps.federation.views import FollowViewSet, WebFingerView, NodeInfoDiscoveryView
 from apps.core.control_center import ControlCenterOverviewView, ControlCenterAuditView, ControlCenterFederationView, ControlCenterFederationDetailView
@@ -51,6 +51,8 @@ urlpatterns = [
     path(".well-known/nodeinfo", NodeInfoDiscoveryView.as_view(), name="nodeinfo-discovery"),
     path("api/v1/health/", HealthView.as_view(), name="health"),
     path("api/v1/instance/settings/", InstanceSettingsView.as_view(), name="instance-settings"),
+    path("api/v1/recommendation-controls/", RecommendationControlView.as_view(), name="recommendation-controls"),
+    path("api/v1/recommendation-controls/<int:pk>/", RecommendationControlView.as_view(), name="recommendation-control-detail"),
     path("api/v1/blogs/directory/", PublicBlogDirectoryView.as_view(), name="public-blog-directory"),
     path("api/v1/blogs/by-handle/<slug:handle>/rss.xml", BlogFeedView.as_view(), name="blog-feed-default"),
     path("api/v1/blogs/by-handle/<slug:handle>/<slug:slug>/rss.xml", BlogFeedView.as_view(), name="blog-feed"),
